@@ -1,9 +1,10 @@
+import { Prisma } from "@prisma/client";
 import type { FastifyPluginAsync } from "fastify";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
 import { z } from "zod";
 
 import { prisma } from "../../lib/prisma.js";
-import { invariant } from "../../lib/errors.js";
+import { AppError, invariant } from "../../lib/errors.js";
 import { getOrderOrThrow, assertOrderParticipant } from "../orders/service.js";
 
 const createReviewSchema = z.object({
@@ -44,15 +45,24 @@ export const reviewsRoutes: FastifyPluginAsync = async (fastify) => {
       invariant(revieweeId !== request.authUser.sub, 400, "You cannot review yourself");
       invariant([order.customerId, order.providerId].includes(revieweeId), 400, "Reviewee must be an order participant");
 
-      const review = await prisma.review.create({
-        data: {
-          orderId: order.id,
-          reviewerId: request.authUser.sub,
-          revieweeId,
-          rating: request.body.rating,
-          comment: request.body.comment,
-        },
-      });
+      let review;
+      try {
+        review = await prisma.review.create({
+          data: {
+            orderId: order.id,
+            reviewerId: request.authUser.sub,
+            revieweeId,
+            rating: request.body.rating,
+            comment: request.body.comment,
+          },
+        });
+      } catch (error) {
+        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+          throw new AppError(409, "You have already reviewed this order");
+        }
+
+        throw error;
+      }
 
       if (revieweeId === order.providerId) {
         const aggregate = await prisma.review.aggregate({
@@ -112,4 +122,3 @@ export const reviewsRoutes: FastifyPluginAsync = async (fastify) => {
       }),
   );
 };
-

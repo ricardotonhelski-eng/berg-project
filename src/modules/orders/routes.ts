@@ -100,6 +100,19 @@ export const ordersRoutes: FastifyPluginAsync = async (fastify) => {
           provider: {
             select: { id: true, fullName: true, email: true },
           },
+          reviews: {
+            select: {
+              id: true,
+              reviewerId: true,
+              revieweeId: true,
+              rating: true,
+              comment: true,
+              createdAt: true,
+            },
+            orderBy: {
+              createdAt: "desc",
+            },
+          },
           payout: true,
           dispute: true,
         },

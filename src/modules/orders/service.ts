@@ -28,6 +28,19 @@ export const orderDetailInclude = {
       providerProfile: true,
     },
   },
+  reviews: {
+    select: {
+      id: true,
+      reviewerId: true,
+      revieweeId: true,
+      rating: true,
+      comment: true,
+      createdAt: true,
+    },
+    orderBy: {
+      createdAt: "desc",
+    },
+  },
   dispute: true,
   payout: true,
 } satisfies Prisma.OrderInclude;
