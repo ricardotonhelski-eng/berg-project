@@ -1,0 +1,250 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+
+enum UserRole {
+  CUSTOMER
+  PROVIDER
+  ADMIN
+}
+
+enum UserStatus {
+  ACTIVE
+  PENDING_VERIFICATION
+  SUSPENDED
+}
+
+enum ServiceStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum OrderStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+  CANCELLED
+  IN_PROGRESS
+  COMPLETED
+  DISPUTED
+  REFUNDED
+}
+
+enum MessageKind {
+  TEXT
+  SYSTEM
+}
+
+enum DisputeStatus {
+  OPEN
+  UNDER_REVIEW
+  RESOLVED
+  REJECTED
+}
+
+enum DisputeResolution {
+  NONE
+  RELEASE_PAYOUT
+  REFUND_CUSTOMER
+}
+
+enum PayoutStatus {
+  PENDING
+  HOLD
+  APPROVED
+  PAID
+  FAILED
+  CANCELLED
+}
+
+model User {
+  id               String           @id @default(cuid())
+  email            String           @unique
+  passwordHash     String
+  role             UserRole
+  status           UserStatus       @default(ACTIVE)
+  fullName         String
+  phone            String?
+  avatarUrl        String?
+  bio              String?
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+  providerProfile  ProviderProfile?
+  services         Service[]
+  customerOrders   Order[]          @relation("CustomerOrders")
+  providerOrders   Order[]          @relation("ProviderOrders")
+  messages         ChatMessage[]
+  reviewsWritten   Review[]         @relation("ReviewsWritten")
+  reviewsReceived  Review[]         @relation("ReviewsReceived")
+  disputesOpened   Dispute[]        @relation("DisputesOpened")
+  disputesResolved Dispute[]        @relation("DisputesResolved")
+  payouts          Payout[]
+  refreshTokens    RefreshToken[]
+
+  @@index([role, status])
+}
+
+model ProviderProfile {
+  id               String             @id @default(cuid())
+  userId           String             @unique
+  user             User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  headline         String?
+  documentNumber   String?
+  payoutAccountRef String?
+  city             String?
+  state            String?
+  averageRating    Float              @default(0)
+  completedOrders  Int                @default(0)
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+  availability     AvailabilitySlot[]
+}
+
+model Service {
+  id              String        @id @default(cuid())
+  providerId      String
+  provider        User          @relation(fields: [providerId], references: [id], onDelete: Cascade)
+  title           String
+  description     String
+  category        String
+  status          ServiceStatus @default(PUBLISHED)
+  priceCents      Int
+  durationMinutes Int
+  currency        String        @default("BRL")
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+  orders          Order[]
+
+  @@index([providerId, status])
+  @@index([category, status])
+}
+
+model AvailabilitySlot {
+  id                String          @id @default(cuid())
+  providerProfileId String
+  providerProfile   ProviderProfile @relation(fields: [providerProfileId], references: [id], onDelete: Cascade)
+  dayOfWeek         Int
+  startMinutes      Int
+  endMinutes        Int
+  timezone          String          @default("America/Sao_Paulo")
+  active            Boolean         @default(true)
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+
+  @@index([providerProfileId, dayOfWeek])
+}
+
+model Order {
+  id                String      @id @default(cuid())
+  serviceId         String
+  service           Service     @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  customerId        String
+  customer          User        @relation("CustomerOrders", fields: [customerId], references: [id], onDelete: Restrict)
+  providerId        String
+  provider          User        @relation("ProviderOrders", fields: [providerId], references: [id], onDelete: Restrict)
+  status            OrderStatus @default(PENDING)
+  notes             String?
+  scheduledStart    DateTime
+  scheduledEnd      DateTime
+  currency          String      @default("BRL")
+  servicePriceCents Int
+  commissionPercent Float
+  commissionCents   Int
+  providerNetCents  Int
+  completedAt       DateTime?
+  cancelledAt       DateTime?
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
+  messages          ChatMessage[]
+  reviews           Review[]
+  dispute           Dispute?
+  payout            Payout?
+
+  @@index([customerId, status])
+  @@index([providerId, status])
+  @@index([scheduledStart, scheduledEnd])
+}
+
+model ChatMessage {
+  id        String      @id @default(cuid())
+  orderId   String
+  order     Order       @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  senderId  String
+  sender    User        @relation(fields: [senderId], references: [id], onDelete: Restrict)
+  kind      MessageKind @default(TEXT)
+  content   String
+  createdAt DateTime    @default(now())
+  readAt    DateTime?
+
+  @@index([orderId, createdAt])
+}
+
+model Review {
+  id         String   @id @default(cuid())
+  orderId    String
+  order      Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  reviewerId String
+  reviewer   User     @relation("ReviewsWritten", fields: [reviewerId], references: [id], onDelete: Restrict)
+  revieweeId String
+  reviewee   User     @relation("ReviewsReceived", fields: [revieweeId], references: [id], onDelete: Restrict)
+  rating     Int
+  comment    String?
+  createdAt  DateTime @default(now())
+
+  @@unique([orderId, reviewerId])
+  @@index([revieweeId, createdAt])
+}
+
+model Dispute {
+  id             String            @id @default(cuid())
+  orderId        String            @unique
+  order          Order             @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  openedById     String
+  openedBy       User              @relation("DisputesOpened", fields: [openedById], references: [id], onDelete: Restrict)
+  resolvedById   String?
+  resolvedBy     User?             @relation("DisputesResolved", fields: [resolvedById], references: [id], onDelete: Restrict)
+  status         DisputeStatus     @default(OPEN)
+  resolutionType DisputeResolution @default(NONE)
+  reason         String
+  resolutionNote String?
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+}
+
+model Payout {
+  id                String       @id @default(cuid())
+  orderId           String       @unique
+  order             Order        @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  providerId        String
+  provider          User         @relation(fields: [providerId], references: [id], onDelete: Restrict)
+  status            PayoutStatus @default(PENDING)
+  amountCents       Int
+  currency          String       @default("BRL")
+  commissionCents   Int
+  processedAt       DateTime?
+  externalReference String?
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+
+  @@index([providerId, status])
+}
+
+model RefreshToken {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String
+  expiresAt DateTime
+  revokedAt DateTime?
+  userAgent String?
+  ipAddress String?
+  createdAt DateTime @default(now())
+
+  @@index([userId, expiresAt])
+}
