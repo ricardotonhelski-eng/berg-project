@@ -17,14 +17,21 @@ export function createConsoleWhatsappProvider(): WhatsappProvider {
   return {
     kind: "console",
     async sendTextMessage(phone, body) {
+      const id = `console-${Date.now()}-${outboundLog.length + 1}`;
+
       outboundLog.push({
-        id: `console-${Date.now()}-${outboundLog.length + 1}`,
+        id,
         phone,
         body,
         createdAt: new Date().toISOString()
       });
 
       console.log(`[console-whatsapp] ${phone}: ${body}`);
+
+      return {
+        providerMessageId: id,
+        httpStatus: 200
+      };
     }
   };
 }

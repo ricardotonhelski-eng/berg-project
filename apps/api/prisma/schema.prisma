@@ -264,6 +264,11 @@ model Notification {
   appointmentId    String?
   kind             NotificationKind
   status           NotificationStatus @default(PENDING)
+  attempts         Int                @default(0)
+  nextAttemptAt    DateTime           @default(now())
+  lastAttemptAt    DateTime?
+  lastHttpStatus   Int?
+  providerMessageId String?
   body             String
   errorMessage     String?
   createdAt        DateTime           @default(now())

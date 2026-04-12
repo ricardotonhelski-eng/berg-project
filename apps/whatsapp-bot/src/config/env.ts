@@ -9,6 +9,7 @@ const envSchema = z.object({
   NOTIFICATION_POLL_INTERVAL_MS: z.coerce.number().int().min(1000).default(5000),
   WHATSAPP_PROVIDER: z.enum(["console", "meta"]).default("console"),
   WHATSAPP_VERIFY_TOKEN: z.string().optional(),
+  WHATSAPP_APP_SECRET: z.string().optional(),
   WHATSAPP_ACCESS_TOKEN: z.string().optional(),
   WHATSAPP_PHONE_NUMBER_ID: z.string().optional(),
   WHATSAPP_GRAPH_VERSION: z.string().default("v23.0")

@@ -70,6 +70,8 @@ export interface PendingNotification {
   kind: string;
   body: string;
   status: "PENDING" | "SENT" | "FAILED";
+  attempts: number;
+  nextAttemptAt: string;
   appointmentId?: string | null;
   bookingRequestId?: string | null;
 }
@@ -159,17 +161,18 @@ export function getPendingNotifications(limit = 20) {
   });
 }
 
-export function markNotificationSent(notificationId: string) {
+export function markNotificationSent(notificationId: string, input?: { providerMessageId?: string; httpStatus?: number }) {
   return apiRequest(`/internal/notifications/${notificationId}/sent`, {
     method: "POST",
-    headers: internalHeaders()
+    headers: internalHeaders(),
+    body: JSON.stringify(input ?? {})
   });
 }
 
-export function markNotificationFailed(notificationId: string, errorMessage: string) {
+export function markNotificationFailed(notificationId: string, input: { errorMessage: string; httpStatus?: number }) {
   return apiRequest(`/internal/notifications/${notificationId}/failed`, {
     method: "POST",
     headers: internalHeaders(),
-    body: JSON.stringify({ errorMessage })
+    body: JSON.stringify(input)
   });
 }

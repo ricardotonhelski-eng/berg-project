@@ -32,6 +32,17 @@ export function createMetaCloudWhatsappProvider(): WhatsappProvider {
         const errorText = await response.text();
         throw new Error(errorText || `Meta WhatsApp request failed with status ${response.status}`);
       }
+
+      const payload = (await response.json()) as {
+        messages?: Array<{
+          id?: string;
+        }>;
+      };
+
+      return {
+        providerMessageId: payload.messages?.[0]?.id,
+        httpStatus: response.status
+      };
     }
   };
 }

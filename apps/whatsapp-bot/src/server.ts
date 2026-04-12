@@ -1,4 +1,7 @@
+import crypto from "node:crypto";
+
 import Fastify from "fastify";
+import fastifyRawBody from "fastify-raw-body";
 import { z } from "zod";
 
 import {
@@ -11,6 +14,30 @@ import { handleInboundMessage } from "./modules/booking-assistant/assistant";
 import { getSession } from "./modules/conversation-state/store";
 import { getConsoleOutboundLog } from "./providers/console-provider";
 import { createWhatsappProvider } from "./providers";
+
+function safeCompare(a: string, b: string) {
+  const left = Buffer.from(a);
+  const right = Buffer.from(b);
+
+  if (left.length !== right.length) {
+    return false;
+  }
+
+  return crypto.timingSafeEqual(left, right);
+}
+
+function verifyMetaSignature(rawBody: Buffer | undefined, signatureHeader: string | undefined) {
+  if (!env.WHATSAPP_APP_SECRET) {
+    return true;
+  }
+
+  if (!rawBody || !signatureHeader) {
+    return false;
+  }
+
+  const expected = `sha256=${crypto.createHmac("sha256", env.WHATSAPP_APP_SECRET).update(rawBody).digest("hex")}`;
+  return safeCompare(expected, signatureHeader);
+}
 
 function extractMetaTextMessages(payload: unknown) {
   const messages: Array<{ phone: string; text: string }> = [];
@@ -60,6 +87,13 @@ async function buildApp() {
   const provider = createWhatsappProvider();
   let polling = false;
 
+  await app.register(fastifyRawBody, {
+    field: "rawBody",
+    global: false,
+    encoding: false,
+    runFirst: true
+  });
+
   async function flushOperationalQueue() {
     if (polling) {
       return;
@@ -72,12 +106,35 @@ async function buildApp() {
 
       for (const notification of notifications) {
         try {
-          await provider.sendTextMessage(notification.whatsappNumber, notification.body);
-          await markNotificationSent(notification.id);
+          const result = await provider.sendTextMessage(notification.whatsappNumber, notification.body);
+          await markNotificationSent(notification.id, result);
+          app.log.info(
+            {
+              notificationId: notification.id,
+              whatsappNumber: notification.whatsappNumber,
+              kind: notification.kind,
+              attempt: notification.attempts + 1,
+              provider: provider.kind,
+              providerMessageId: result.providerMessageId
+            },
+            "Notification delivered"
+          );
         } catch (error) {
           const message = error instanceof Error ? error.message : "Notification delivery failed";
-          await markNotificationFailed(notification.id, message);
-          app.log.error({ notificationId: notification.id, error: message }, "Failed to deliver notification");
+          await markNotificationFailed(notification.id, {
+            errorMessage: message
+          });
+          app.log.error(
+            {
+              notificationId: notification.id,
+              whatsappNumber: notification.whatsappNumber,
+              kind: notification.kind,
+              attempt: notification.attempts + 1,
+              provider: provider.kind,
+              error: message
+            },
+            "Failed to deliver notification"
+          );
         }
       }
     } catch (error) {
@@ -104,7 +161,9 @@ async function buildApp() {
       })
       .parse(request.body);
 
-    return handleInboundMessage(body.phone, body.text);
+    const result = await handleInboundMessage(body.phone, body.text);
+    app.log.info({ phone: body.phone, source: "manual-inbound" }, "Inbound message processed");
+    return result;
   });
 
   app.get("/conversations/:phone", async (request) => {
@@ -131,12 +190,28 @@ async function buildApp() {
     return reply.status(403).send("Forbidden");
   });
 
-  app.post("/webhooks/meta/whatsapp", async (request, reply) => {
+  app.post("/webhooks/meta/whatsapp", { config: { rawBody: true } }, async (request, reply) => {
+    const signatureHeader = request.headers["x-hub-signature-256"];
+
+    if (!verifyMetaSignature(request.rawBody, typeof signatureHeader === "string" ? signatureHeader : undefined)) {
+      app.log.warn({ hasRawBody: Boolean(request.rawBody) }, "Rejected Meta webhook due to invalid signature");
+      return reply.status(401).send({ message: "Invalid signature" });
+    }
+
     const inboundMessages = extractMetaTextMessages(request.body);
 
     for (const message of inboundMessages) {
       const result = await handleInboundMessage(message.phone, message.text);
-      await provider.sendTextMessage(message.phone, result.reply);
+      const response = await provider.sendTextMessage(message.phone, result.reply);
+      app.log.info(
+        {
+          phone: message.phone,
+          source: "meta-webhook",
+          provider: provider.kind,
+          providerMessageId: response.providerMessageId
+        },
+        "Inbound WhatsApp message processed"
+      );
     }
 
     return reply.status(200).send({ received: true });
