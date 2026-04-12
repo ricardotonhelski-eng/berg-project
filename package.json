@@ -3,6 +3,18 @@
   "private": true,
   "version": "0.1.0",
   "description": "Monorepo base for the new manicure-focused product.",
+  "scripts": {
+    "api:dev": "npm run dev --workspace @berg/api",
+    "api:build": "npm run build --workspace @berg/api",
+    "bot:dev": "npm run dev --workspace @berg/whatsapp-bot",
+    "bot:build": "npm run build --workspace @berg/whatsapp-bot",
+    "professional-app:dev": "npm run dev --workspace @berg/professional-app",
+    "professional-app:build": "npm run build --workspace @berg/professional-app",
+    "db:generate": "npm run prisma:generate --workspace @berg/api",
+    "db:push": "npm run prisma:push --workspace @berg/api",
+    "db:seed": "npm run prisma:seed --workspace @berg/api",
+    "build": "npm run api:build && npm run bot:build && npm run professional-app:build"
+  },
   "workspaces": [
     "apps/*",
     "packages/*"

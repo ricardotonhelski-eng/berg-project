@@ -1,0 +1,214 @@
+generator client {
+  provider               = "prisma-client"
+  output                 = "../src/generated/prisma"
+  runtime                = "nodejs"
+  moduleFormat           = "cjs"
+  generatedFileExtension = "ts"
+  importFileExtension    = ""
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+enum ProfessionalStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum BookingRequestMode {
+  SELECTED_PROFESSIONAL
+  FIRST_AVAILABLE
+}
+
+enum BookingRequestStatus {
+  OPEN
+  ASSIGNED
+  UNFULFILLED
+  CANCELLED
+}
+
+enum DispatchOfferStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+  EXPIRED
+  SUPERSEDED
+}
+
+enum AppointmentStatus {
+  CONFIRMED
+  COMPLETED
+  CANCELLED
+}
+
+enum MessageSenderType {
+  CUSTOMER
+  PROFESSIONAL
+  SYSTEM
+}
+
+enum MessageChannel {
+  WHATSAPP
+  PRO_APP
+  SYSTEM
+}
+
+model Professional {
+  id                  String               @id @default(cuid())
+  email               String               @unique
+  passwordHash        String
+  fullName            String
+  phone               String?
+  status              ProfessionalStatus   @default(ACTIVE)
+  salonName           String
+  locationAddress     String
+  acceptsNewRequests  Boolean              @default(true)
+  createdAt           DateTime             @default(now())
+  updatedAt           DateTime             @updatedAt
+  services            ProfessionalService[]
+  availabilityRules   AvailabilityRule[]
+  offers              DispatchOffer[]
+  appointments        Appointment[]
+  preferredRequests   BookingRequest[]     @relation("PreferredProfessional")
+  assignedRequests    BookingRequest[]     @relation("AssignedProfessional")
+}
+
+model ServiceDefinition {
+  code                 String                @id
+  name                 String
+  durationMinutes      Int
+  fixedPriceCents      Int
+  active               Boolean               @default(true)
+  professionalServices ProfessionalService[]
+  bookingRequests      BookingRequest[]
+  appointments         Appointment[]
+}
+
+model ProfessionalService {
+  id             String            @id @default(cuid())
+  professionalId String
+  serviceCode    String
+  enabled        Boolean           @default(true)
+  professional   Professional      @relation(fields: [professionalId], references: [id], onDelete: Cascade)
+  service        ServiceDefinition @relation(fields: [serviceCode], references: [code], onDelete: Cascade)
+
+  @@unique([professionalId, serviceCode])
+}
+
+model AvailabilityRule {
+  id             String       @id @default(cuid())
+  professionalId String
+  weekday        Int
+  startMinutes   Int
+  endMinutes     Int
+  active         Boolean      @default(true)
+  professional   Professional @relation(fields: [professionalId], references: [id], onDelete: Cascade)
+
+  @@index([professionalId, weekday])
+}
+
+model Customer {
+  id              String           @id @default(cuid())
+  whatsappNumber  String           @unique
+  displayName     String
+  notes           String?
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+  bookingRequests BookingRequest[]
+  appointments    Appointment[]
+}
+
+model BookingRequest {
+  id                      String               @id @default(cuid())
+  customerId              String
+  requestedServiceCode    String
+  requestedStartAt        DateTime
+  requestedEndAt          DateTime
+  requestMode             BookingRequestMode
+  status                  BookingRequestStatus @default(OPEN)
+  preferredProfessionalId String?
+  assignedProfessionalId  String?
+  createdAt               DateTime             @default(now())
+  updatedAt               DateTime             @updatedAt
+  customer                Customer             @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  requestedService        ServiceDefinition    @relation(fields: [requestedServiceCode], references: [code], onDelete: Restrict)
+  preferredProfessional   Professional?        @relation("PreferredProfessional", fields: [preferredProfessionalId], references: [id], onDelete: SetNull)
+  assignedProfessional    Professional?        @relation("AssignedProfessional", fields: [assignedProfessionalId], references: [id], onDelete: SetNull)
+  offers                  DispatchOffer[]
+  appointment             Appointment?
+
+  @@index([status])
+}
+
+model DispatchOffer {
+  id               String              @id @default(cuid())
+  bookingRequestId String
+  professionalId   String
+  status           DispatchOfferStatus @default(PENDING)
+  expiresAt        DateTime
+  respondedAt      DateTime?
+  createdAt        DateTime            @default(now())
+  updatedAt        DateTime            @updatedAt
+  bookingRequest   BookingRequest      @relation(fields: [bookingRequestId], references: [id], onDelete: Cascade)
+  professional     Professional        @relation(fields: [professionalId], references: [id], onDelete: Cascade)
+
+  @@unique([bookingRequestId, professionalId])
+  @@index([professionalId, status])
+}
+
+model Appointment {
+  id               String            @id @default(cuid())
+  bookingRequestId String            @unique
+  professionalId   String
+  customerId       String
+  serviceCode      String
+  startAt          DateTime
+  endAt            DateTime
+  status           AppointmentStatus @default(CONFIRMED)
+  fixedPriceCents  Int
+  locationAddress  String
+  completedAt      DateTime?
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+  bookingRequest   BookingRequest    @relation(fields: [bookingRequestId], references: [id], onDelete: Cascade)
+  professional     Professional      @relation(fields: [professionalId], references: [id], onDelete: Cascade)
+  customer         Customer          @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  service          ServiceDefinition @relation(fields: [serviceCode], references: [code], onDelete: Restrict)
+  conversation     Conversation?
+  review           Review?
+
+  @@index([professionalId, startAt, endAt])
+  @@index([customerId, startAt])
+}
+
+model Conversation {
+  id            String      @id @default(cuid())
+  appointmentId String      @unique
+  isOpen        Boolean     @default(true)
+  createdAt     DateTime    @default(now())
+  appointment   Appointment @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+  messages      Message[]
+}
+
+model Message {
+  id             String            @id @default(cuid())
+  conversationId String
+  senderType     MessageSenderType
+  senderName     String
+  channel        MessageChannel
+  body           String
+  createdAt      DateTime          @default(now())
+  conversation   Conversation      @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, createdAt])
+}
+
+model Review {
+  id            String      @id @default(cuid())
+  appointmentId String      @unique
+  rating        Int
+  comment       String?
+  createdAt     DateTime    @default(now())
+  appointment   Appointment @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+}
