@@ -3,7 +3,7 @@ import { z } from "zod";
 
 import { env } from "../../config/env";
 import { assertInternalBotRequest } from "../../lib/internal-auth";
-import { sqlite } from "../../lib/sqlite";
+import { prisma } from "../../lib/prisma";
 import { processExpiredOffers } from "../../shared/booking";
 
 const botSessionParamsSchema = z.object({
@@ -71,26 +71,11 @@ export const internalRoutes: FastifyPluginAsync = async (app) => {
   app.get("/bot/sessions/:phone", async (request) => {
     const params = botSessionParamsSchema.parse(request.params);
 
-    const session = sqlite
-      .prepare(
-        `SELECT phone, step, customerName, serviceCode, serviceName, startAtIso, availableProfessionalsJson, selectedProfessionalId, requestMode, bookingRequestId
-         FROM BotSession
-         WHERE phone = ?`
-      )
-      .get(params.phone) as
-      | {
-          phone: string;
-          step: "ASK_NAME" | "ASK_SERVICE" | "ASK_START" | "ASK_PROFESSIONAL" | "ASK_CONFIRMATION" | "DONE";
-          customerName: string | null;
-          serviceCode: string | null;
-          serviceName: string | null;
-          startAtIso: string | null;
-          availableProfessionalsJson: string | null;
-          selectedProfessionalId: string | null;
-          requestMode: "SELECTED_PROFESSIONAL" | "FIRST_AVAILABLE" | null;
-          bookingRequestId: string | null;
-        }
-      | undefined;
+    const session = await prisma.botSession.findUnique({
+      where: {
+        phone: params.phone
+      }
+    });
 
     return {
       session: session ? parseStoredSession(session) : null
@@ -101,54 +86,34 @@ export const internalRoutes: FastifyPluginAsync = async (app) => {
     const params = botSessionParamsSchema.parse(request.params);
     const body = botSessionSchema.parse(request.body);
 
-    const availableProfessionalsJson = body.availableProfessionals ? JSON.stringify(body.availableProfessionals) : null;
-
-    sqlite.prepare(
-      `INSERT INTO BotSession (
-        phone, step, customerName, serviceCode, serviceName, startAtIso, availableProfessionalsJson, selectedProfessionalId, requestMode, bookingRequestId, createdAt, updatedAt
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
-      ON CONFLICT(phone) DO UPDATE SET
-        step = excluded.step,
-        customerName = excluded.customerName,
-        serviceCode = excluded.serviceCode,
-        serviceName = excluded.serviceName,
-        startAtIso = excluded.startAtIso,
-        availableProfessionalsJson = excluded.availableProfessionalsJson,
-        selectedProfessionalId = excluded.selectedProfessionalId,
-        requestMode = excluded.requestMode,
-        bookingRequestId = excluded.bookingRequestId,
-        updatedAt = CURRENT_TIMESTAMP`
-    ).run(
-      params.phone,
-      body.step,
-      body.customerName ?? null,
-      body.serviceCode ?? null,
-      body.serviceName ?? null,
-      body.startAtIso ?? null,
-      availableProfessionalsJson,
-      body.selectedProfessionalId ?? null,
-      body.requestMode ?? null,
-      body.bookingRequestId ?? null
-    );
-
-    const session = sqlite
-      .prepare(
-        `SELECT phone, step, customerName, serviceCode, serviceName, startAtIso, availableProfessionalsJson, selectedProfessionalId, requestMode, bookingRequestId
-         FROM BotSession
-         WHERE phone = ?`
-      )
-      .get(params.phone) as {
-      phone: string;
-      step: "ASK_NAME" | "ASK_SERVICE" | "ASK_START" | "ASK_PROFESSIONAL" | "ASK_CONFIRMATION" | "DONE";
-      customerName: string | null;
-      serviceCode: string | null;
-      serviceName: string | null;
-      startAtIso: string | null;
-      availableProfessionalsJson: string | null;
-      selectedProfessionalId: string | null;
-      requestMode: "SELECTED_PROFESSIONAL" | "FIRST_AVAILABLE" | null;
-      bookingRequestId: string | null;
-    };
+    const session = await prisma.botSession.upsert({
+      where: {
+        phone: params.phone
+      },
+      update: {
+        step: body.step,
+        customerName: body.customerName ?? null,
+        serviceCode: body.serviceCode ?? null,
+        serviceName: body.serviceName ?? null,
+        startAtIso: body.startAtIso ?? null,
+        availableProfessionalsJson: body.availableProfessionals ? JSON.stringify(body.availableProfessionals) : null,
+        selectedProfessionalId: body.selectedProfessionalId ?? null,
+        requestMode: body.requestMode ?? null,
+        bookingRequestId: body.bookingRequestId ?? null
+      },
+      create: {
+        phone: params.phone,
+        step: body.step,
+        customerName: body.customerName ?? null,
+        serviceCode: body.serviceCode ?? null,
+        serviceName: body.serviceName ?? null,
+        startAtIso: body.startAtIso ?? null,
+        availableProfessionalsJson: body.availableProfessionals ? JSON.stringify(body.availableProfessionals) : null,
+        selectedProfessionalId: body.selectedProfessionalId ?? null,
+        requestMode: body.requestMode ?? null,
+        bookingRequestId: body.bookingRequestId ?? null
+      }
+    });
 
     return {
       session: parseStoredSession(session)
@@ -158,7 +123,11 @@ export const internalRoutes: FastifyPluginAsync = async (app) => {
   app.delete("/bot/sessions/:phone", async (request, reply) => {
     const params = botSessionParamsSchema.parse(request.params);
 
-    sqlite.prepare("DELETE FROM BotSession WHERE phone = ?").run(params.phone);
+    await prisma.botSession.deleteMany({
+      where: {
+        phone: params.phone
+      }
+    });
 
     return reply.status(204).send();
   });
@@ -172,72 +141,75 @@ export const internalRoutes: FastifyPluginAsync = async (app) => {
       })
       .parse(request.query);
 
-    return sqlite
-      .prepare(
-        `SELECT id, whatsappNumber, bookingRequestId, appointmentId, kind, status, body, attempts, nextAttemptAt
-         FROM Notification
-         WHERE status = 'PENDING'
-           AND datetime(nextAttemptAt) <= datetime('now')
-         ORDER BY datetime(nextAttemptAt) ASC, datetime(createdAt) ASC
-         LIMIT ?`
-      )
-      .all(query.limit);
+    return prisma.notification.findMany({
+      where: {
+        status: "PENDING",
+        nextAttemptAt: {
+          lte: new Date()
+        }
+      },
+      select: {
+        id: true,
+        whatsappNumber: true,
+        bookingRequestId: true,
+        appointmentId: true,
+        kind: true,
+        status: true,
+        body: true,
+        attempts: true,
+        nextAttemptAt: true
+      },
+      orderBy: [{ nextAttemptAt: "asc" }, { createdAt: "asc" }],
+      take: query.limit
+    });
   });
 
   app.get("/notifications/summary", async () => {
-    const counts = sqlite
-      .prepare(
-        `SELECT status, COUNT(*) as count
-         FROM Notification
-         GROUP BY status`
-      )
-      .all() as Array<{
-      status: "PENDING" | "SENT" | "FAILED";
-      count: number;
-    }>;
+    const now = new Date();
+    const last24Hours = new Date(now.getTime() - 24 * 60 * 60 * 1000);
 
-    const summary = {
-      pending: 0,
-      sent: 0,
-      failed: 0
-    };
-
-    for (const row of counts) {
-      if (row.status === "PENDING") {
-        summary.pending = row.count;
+    const pending = await prisma.notification.count({
+      where: {
+        status: "PENDING"
       }
+    });
 
-      if (row.status === "SENT") {
-        summary.sent = row.count;
+    const sent = await prisma.notification.count({
+      where: {
+        status: "SENT"
       }
+    });
 
-      if (row.status === "FAILED") {
-        summary.failed = row.count;
+    const failed = await prisma.notification.count({
+      where: {
+        status: "FAILED"
       }
-    }
+    });
 
-    const duePendingRow = sqlite
-      .prepare(
-        `SELECT COUNT(*) as count
-         FROM Notification
-         WHERE status = 'PENDING'
-           AND datetime(nextAttemptAt) <= datetime('now')`
-      )
-      .get() as { count: number };
+    const duePending = await prisma.notification.count({
+      where: {
+        status: "PENDING",
+        nextAttemptAt: {
+          lte: now
+        }
+      }
+    });
 
-    const failedLast24HoursRow = sqlite
-      .prepare(
-        `SELECT COUNT(*) as count
-         FROM Notification
-         WHERE status = 'FAILED'
-           AND datetime(updatedAt) >= datetime('now', '-1 day')`
-      )
-      .get() as { count: number };
+    const failedLast24Hours = await prisma.notification.count({
+      where: {
+        status: "FAILED",
+        updatedAt: {
+          gte: last24Hours
+        }
+      }
+    });
 
     return {
-      ...summary,
-      duePending: duePendingRow.count,
-      failedLast24Hours: failedLast24HoursRow.count
+      pending,
+      sent,
+      failed,
+      duePending,
+      failedLast24Hours
     };
   });
 
@@ -250,20 +222,22 @@ export const internalRoutes: FastifyPluginAsync = async (app) => {
       })
       .parse(request.body ?? {});
 
-    sqlite
-      .prepare(
-        `UPDATE Notification
-         SET status = 'SENT',
-             sentAt = CURRENT_TIMESTAMP,
-             lastAttemptAt = CURRENT_TIMESTAMP,
-             lastHttpStatus = ?,
-             providerMessageId = ?,
-             attempts = attempts + 1,
-             errorMessage = NULL,
-             updatedAt = CURRENT_TIMESTAMP
-         WHERE id = ?`
-      )
-      .run(body.httpStatus ?? null, body.providerMessageId ?? null, params.id);
+    await prisma.notification.update({
+      where: {
+        id: params.id
+      },
+      data: {
+        status: "SENT",
+        sentAt: new Date(),
+        lastAttemptAt: new Date(),
+        lastHttpStatus: body.httpStatus ?? null,
+        providerMessageId: body.providerMessageId ?? null,
+        attempts: {
+          increment: 1
+        },
+        errorMessage: null
+      }
+    });
 
     return {
       ok: true
@@ -279,50 +253,54 @@ export const internalRoutes: FastifyPluginAsync = async (app) => {
       })
       .parse(request.body);
 
-    const existing = sqlite
-      .prepare(
-        `SELECT attempts
-         FROM Notification
-         WHERE id = ?`
-      )
-      .get(params.id) as { attempts: number } | undefined;
+    const result = await prisma.$transaction(async (tx) => {
+      const existing = await tx.notification.findUnique({
+        where: {
+          id: params.id
+        },
+        select: {
+          attempts: true
+        }
+      });
 
-    if (!existing) {
+      if (!existing) {
+        return null;
+      }
+
+      const nextAttemptNumber = existing.attempts + 1;
+      const shouldFailPermanently = nextAttemptNumber >= env.NOTIFICATION_MAX_ATTEMPTS;
+      const nextAttemptAt = new Date(Date.now() + getNotificationBackoffMs(nextAttemptNumber));
+
+      await tx.notification.update({
+        where: {
+          id: params.id
+        },
+        data: {
+          status: shouldFailPermanently ? "FAILED" : "PENDING",
+          errorMessage: body.errorMessage,
+          lastAttemptAt: new Date(),
+          lastHttpStatus: body.httpStatus ?? null,
+          attempts: nextAttemptNumber,
+          nextAttemptAt: shouldFailPermanently ? new Date() : nextAttemptAt
+        }
+      });
+
+      return {
+        status: shouldFailPermanently ? "FAILED" : "PENDING",
+        attempts: nextAttemptNumber,
+        nextAttemptAt: shouldFailPermanently ? null : nextAttemptAt.toISOString()
+      };
+    });
+
+    if (!result) {
       return {
         ok: false
       };
     }
 
-    const nextAttemptNumber = existing.attempts + 1;
-    const shouldFailPermanently = nextAttemptNumber >= env.NOTIFICATION_MAX_ATTEMPTS;
-    const nextAttemptAt = new Date(Date.now() + getNotificationBackoffMs(nextAttemptNumber)).toISOString();
-
-    sqlite
-      .prepare(
-        `UPDATE Notification
-         SET status = ?,
-             errorMessage = ?,
-             lastAttemptAt = CURRENT_TIMESTAMP,
-             lastHttpStatus = ?,
-             attempts = ?,
-             nextAttemptAt = ?,
-             updatedAt = CURRENT_TIMESTAMP
-         WHERE id = ?`
-      )
-      .run(
-        shouldFailPermanently ? "FAILED" : "PENDING",
-        body.errorMessage,
-        body.httpStatus ?? null,
-        nextAttemptNumber,
-        nextAttemptAt,
-        params.id
-      );
-
     return {
       ok: true,
-      status: shouldFailPermanently ? "FAILED" : "PENDING",
-      attempts: nextAttemptNumber,
-      nextAttemptAt: shouldFailPermanently ? null : nextAttemptAt
+      ...result
     };
   });
 };

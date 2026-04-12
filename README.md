@@ -2,14 +2,14 @@
 
 MVP operacional focado exclusivamente em manicure.
 
-O cliente conversa com um bot guiado no WhatsApp. A profissional usa um app proprio para receber novos chamados, aceitar ou recusar, acompanhar a agenda, conversar com a cliente e concluir o atendimento. O backend centraliza agenda, ofertas, aceite atomico, reserva de horario, chat, notificacoes e historico.
+O cliente conversa com um bot guiado no WhatsApp. A profissional usa um app proprio para receber chamados, aceitar ou recusar, acompanhar a agenda, conversar com a cliente e concluir o atendimento. O backend centraliza agenda, ofertas, aceite atomico, reserva de horario, chat, notificacoes e historico.
 
 ## Servicos
 
 - `apps/api`: nucleo do sistema, contratos HTTP e regras de negocio
 - `apps/whatsapp-bot`: webhook e fluxo guiado do WhatsApp
 - `apps/professional-app`: app da profissional
-- `apps/admin`: reservado para uma camada operacional minima futura
+- `apps/admin`: reservado para operacao minima futura
 
 ## Escopo atual
 
@@ -25,9 +25,10 @@ O cliente conversa com um bot guiado no WhatsApp. A profissional usa um app prop
 
 ## Stack atual
 
-- API: Fastify + Prisma + SQLite
+- API: Fastify + Prisma + PostgreSQL
 - Bot: Fastify + adaptador WhatsApp (`console` e `meta`)
 - App da profissional: React + Vite
+- Validacao E2E local: Playwright
 
 ## Fluxo critico implementado
 
@@ -48,7 +49,7 @@ Instalacao:
 npm install
 ```
 
-Banco SQLite local:
+Banco PostgreSQL local:
 
 ```bash
 npm run db:generate
@@ -68,7 +69,7 @@ npm run professional-app:dev
 
 Use o arquivo raiz [`.env.example`](./.env.example) como referencia.
 
-Variaveis mais importantes:
+Variaveis principais:
 
 - `DATABASE_URL`
 - `JWT_SECRET`
@@ -81,12 +82,14 @@ Variaveis mais importantes:
 - `WHATSAPP_APP_SECRET`
 - `WHATSAPP_ACCESS_TOKEN`
 - `WHATSAPP_PHONE_NUMBER_ID`
+- `WHATSAPP_GRAPH_VERSION`
 
-## Pilot readiness
+## Documentacao operacional
 
-- guia operacional: [docs/pilot-readiness.md](./docs/pilot-readiness.md)
-- preparacao para PostgreSQL: [docs/postgresql-migration.md](./docs/postgresql-migration.md)
-- compose para Postgres local: [docker-compose.postgres.yml](./docker-compose.postgres.yml)
+- Meta Cloud API: [docs/meta-cloud-setup.md](./docs/meta-cloud-setup.md)
+- prontidao de piloto: [docs/pilot-readiness.md](./docs/pilot-readiness.md)
+- runtime PostgreSQL: [docs/postgresql-migration.md](./docs/postgresql-migration.md)
+- compose opcional para Postgres: [docker-compose.postgres.yml](./docker-compose.postgres.yml)
 
 ## Documentacao base
 

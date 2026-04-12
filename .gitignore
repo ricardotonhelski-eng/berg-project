@@ -7,6 +7,7 @@ build/
 coverage/
 apps/api/dev.db
 apps/api/dev.db-journal
+.postgres-local/
 apps/api/src/generated/
 *.tsbuildinfo
 .env

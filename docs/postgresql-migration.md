@@ -1,36 +1,52 @@
-# Preparacao para PostgreSQL
+# Runtime PostgreSQL
 
-O MVP roda hoje com SQLite porque isso simplifica desenvolvimento local e validacao rapida. Para piloto real com aceite concorrente e operacao recorrente, PostgreSQL passa a ser a direcao recomendada.
+O runtime principal do MVP foi migrado de SQLite para PostgreSQL.
 
-## Motivos para a migracao
+## O que mudou
 
-- melhorar concorrencia no fluxo de aceite
-- aumentar confiabilidade em filas e rotinas operacionais
-- reduzir fragilidade de arquivo unico local
-- facilitar operacao em ambiente hospedado
+1. o datasource Prisma agora usa `postgresql`
+2. o client Prisma usa `@prisma/adapter-pg` com `pg`
+3. as rotas internas do bot deixaram de depender de `better-sqlite3`
+4. `db:push` passou a usar `prisma db push --accept-data-loss`
+5. seed, notificacoes e sessoes do bot passaram a funcionar no Postgres
 
-## O que ja foi preparado
+## Banco local usado na validacao
 
-- compose local para PostgreSQL em [docker-compose.postgres.yml](../docker-compose.postgres.yml)
-- URL sugerida de piloto no arquivo [apps/api/.env.postgres.example](../apps/api/.env.postgres.example)
-- logica operacional concentrada em modulos claros, o que reduz a superficie de migracao
+- host: `127.0.0.1`
+- porta: `5434`
+- database: `berg_manicure`
+- usuario: `postgres`
 
-## Passos recomendados para a migracao
+URL de exemplo:
 
-1. trocar o datasource Prisma de `sqlite` para `postgresql`
-2. substituir o uso direto de `better-sqlite3` nas rotas internas por uma implementacao compativel com PostgreSQL
-3. instalar o adapter PostgreSQL do Prisma e o driver `pg`
-4. regenerar o client Prisma
-5. aplicar schema e seed em um banco PostgreSQL de piloto
-6. revalidar o fluxo atomico de aceite concorrente
+```text
+postgresql://postgres:postgres@127.0.0.1:5434/berg_manicure?schema=public
+```
 
-## Areas que exigem atencao
+## Arquivos principais da migracao
 
-- `apps/api/src/lib/sqlite.ts`
-- `apps/api/src/modules/internal/routes.ts`
-- `apps/api/src/lib/prisma.ts`
 - `apps/api/prisma/schema.prisma`
+- `apps/api/src/lib/prisma.ts`
+- `apps/api/prisma/seed.ts`
+- `apps/api/src/modules/internal/routes.ts`
+- `apps/api/package.json`
 
-## Recomendacao objetiva
+## Validacao executada
 
-Antes de um piloto com mais de uma profissional ativa ao mesmo tempo, a migracao para PostgreSQL deve ser tratada como a proxima entrega operacional.
+- `npm run db:generate`
+- `npm run db:push`
+- `npm run db:seed`
+- `npm run build`
+- smoke do fluxo critico em PostgreSQL com:
+  - booking request
+  - dispatch offer
+  - accept
+  - appointment
+  - chat
+  - complete
+  - review
+  - fila de notificacoes com retry/backoff
+
+## Observacao operacional
+
+O arquivo `docker-compose.postgres.yml` continua no repo como opcao para ambientes que tenham Docker. Nesta maquina, a validacao foi feita com um cluster PostgreSQL local dedicado dentro do workspace.

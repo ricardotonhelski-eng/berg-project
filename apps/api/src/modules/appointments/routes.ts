@@ -25,28 +25,27 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
     const query = agendaQuerySchema.parse(request.query);
     const range = getAgendaRange(query);
 
-    const [availability, appointments] = await Promise.all([
-      prisma.availabilityRule.findMany({
-        where: {
-          professionalId: request.userContext!.professionalId
-        },
-        orderBy: [{ weekday: "asc" }, { startMinutes: "asc" }]
-      }),
-      prisma.appointment.findMany({
-        where: {
-          professionalId: request.userContext!.professionalId,
-          startAt: { gte: range.from },
-          endAt: { lte: range.to }
-        },
-        include: {
-          customer: true,
-          service: true
-        },
-        orderBy: {
-          startAt: "asc"
-        }
-      })
-    ]);
+    const availability = await prisma.availabilityRule.findMany({
+      where: {
+        professionalId: request.userContext!.professionalId
+      },
+      orderBy: [{ weekday: "asc" }, { startMinutes: "asc" }]
+    });
+
+    const appointments = await prisma.appointment.findMany({
+      where: {
+        professionalId: request.userContext!.professionalId,
+        startAt: { gte: range.from },
+        endAt: { lte: range.to }
+      },
+      include: {
+        customer: true,
+        service: true
+      },
+      orderBy: {
+        startAt: "asc"
+      }
+    });
 
     return { availability, appointments };
   });

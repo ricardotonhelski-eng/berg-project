@@ -8,7 +8,7 @@ import { ZodError } from "zod";
 import { env } from "./config/env";
 import { authPlugin } from "./lib/auth";
 import { AppError } from "./lib/errors";
-import { prisma } from "./lib/prisma";
+import { pool, prisma } from "./lib/prisma";
 import { appointmentRoutes } from "./modules/appointments/routes";
 import { authRoutes } from "./modules/auth/routes";
 import { availabilityRoutes } from "./modules/availability/routes";
@@ -89,6 +89,7 @@ export async function buildApp() {
 
   app.addHook("onClose", async () => {
     await prisma.$disconnect();
+    await pool.end();
   });
 
   return app;

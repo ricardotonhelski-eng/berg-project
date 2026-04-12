@@ -10,13 +10,18 @@ export class ApiError extends Error {
 }
 
 export async function apiRequest<T>(path: string, options: RequestInit & { token?: string } = {}) {
+  const headers: Record<string, string> = {
+    ...(options.token ? { authorization: `Bearer ${options.token}` } : {}),
+    ...((options.headers ?? {}) as Record<string, string>)
+  };
+
+  if (options.body !== undefined && !headers["content-type"]) {
+    headers["content-type"] = "application/json";
+  }
+
   const response = await fetch(`${API_BASE_URL}${path}`, {
     ...options,
-    headers: {
-      "content-type": "application/json",
-      ...(options.token ? { authorization: `Bearer ${options.token}` } : {}),
-      ...(options.headers ?? {})
-    }
+    headers
   });
 
   if (!response.ok) {

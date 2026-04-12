@@ -2,8 +2,9 @@
 
 Este MVP continua estritamente focado em manicure e em pequena escala operacional.
 
-## O que ficou pronto para piloto
+## O que esta pronto
 
+- runtime principal em PostgreSQL
 - webhook do WhatsApp pronto para Meta Cloud API
 - verificacao de `X-Hub-Signature-256` com `WHATSAPP_APP_SECRET`
 - fila de notificacoes com retry e backoff
@@ -11,11 +12,13 @@ Este MVP continua estritamente focado em manicure e em pequena escala operaciona
 - resumo operacional das notificacoes por endpoint interno
 - `errorId` e `requestId` em falhas nao tratadas
 - logs estruturados para criacao de pedido, aceite, recusa, cancelamento, remarcacao, conclusao e mensagens
+- app da profissional validado em fluxo real de login, chamados, aceite, chat e conclusao
 
 ## Configuracao minima para piloto
 
 API:
 
+- `DATABASE_URL`
 - `JWT_SECRET`
 - `BOT_SHARED_SECRET`
 - `NOTIFICATION_MAX_ATTEMPTS`
@@ -43,16 +46,17 @@ Os endpoints internos exigem `x-bot-secret`.
 
 ## Checklist curto antes de pilotar
 
-1. configurar uma conta real da Meta com webhook e numero habilitado
-2. preencher segredos reais no bot
-3. validar `hub.challenge` e assinatura do webhook
-4. acompanhar `GET /internal/notifications/summary`
-5. revisar falhas com `errorId` e logs do processo
-6. validar pelo menos um fluxo real completo com cliente e profissional
+1. conectar uma conta real da Meta seguindo [docs/meta-cloud-setup.md](./meta-cloud-setup.md)
+2. usar HTTPS publico para o webhook do bot
+3. preencher segredos reais no bot e na API
+4. validar `hub.challenge` e assinatura do webhook
+5. acompanhar `GET /internal/notifications/summary`
+6. revisar falhas com `errorId` e logs do processo
+7. validar pelo menos um fluxo real completo com cliente e profissional reais
 
 ## Limites conhecidos desta fase
 
 - o bot continua guiado; nao ha IA sofisticada
 - ainda nao existe painel admin completo
-- a persistencia operacional interna ainda esta otimizada para SQLite no runtime local
-- para concorrencia maior e rotina de piloto mais robusta, PostgreSQL passa a ser a proxima recomendacao
+- nao ha alertas externos, dead-letter queue ou monitoramento gerenciado
+- o fluxo foi validado localmente e com console provider; ainda falta credencial real da Meta para o piloto pago
