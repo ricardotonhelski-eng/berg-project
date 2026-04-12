@@ -32,6 +32,10 @@ Bot:
 - `WHATSAPP_ACCESS_TOKEN`
 - `WHATSAPP_PHONE_NUMBER_ID`
 
+Deploy:
+
+- seguir [docs/pilot-deploy-render.md](./pilot-deploy-render.md)
+
 ## Endpoints operacionais uteis
 
 - `GET /health`

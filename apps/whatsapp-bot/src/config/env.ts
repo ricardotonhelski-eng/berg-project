@@ -2,10 +2,12 @@ import "dotenv/config";
 
 import { z } from "zod";
 
-const envSchema = z
+const rawEnv = z
   .object({
-    BOT_PORT: z.coerce.number().default(3334),
-    API_BASE_URL: z.string().url().default("http://127.0.0.1:3333"),
+    PORT: z.coerce.number().optional(),
+    BOT_PORT: z.coerce.number().optional(),
+    API_BASE_URL: z.string().url().optional(),
+    API_HOSTPORT: z.string().min(3).optional(),
     BOT_SHARED_SECRET: z.string().min(16).default("change-me-bot-shared-secret"),
     NOTIFICATION_POLL_INTERVAL_MS: z.coerce.number().int().min(1000).default(5000),
     WHATSAPP_PROVIDER: z.enum(["console", "meta"]).default("console"),
@@ -16,6 +18,14 @@ const envSchema = z
     WHATSAPP_GRAPH_VERSION: z.string().default("v23.0")
   })
   .superRefine((value, ctx) => {
+    if (!value.API_BASE_URL && !value.API_HOSTPORT) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["API_BASE_URL"],
+        message: "API_BASE_URL or API_HOSTPORT is required"
+      });
+    }
+
     if (value.WHATSAPP_PROVIDER !== "meta") {
       return;
     }
@@ -34,6 +44,11 @@ const envSchema = z
         });
       }
     }
-  });
+  })
+  .parse(process.env);
 
-export const env = envSchema.parse(process.env);
+export const env = {
+  ...rawEnv,
+  BOT_PORT: rawEnv.PORT ?? rawEnv.BOT_PORT ?? 3334,
+  API_BASE_URL: rawEnv.API_BASE_URL ?? `http://${rawEnv.API_HOSTPORT}`
+};

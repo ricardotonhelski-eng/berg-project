@@ -24,7 +24,11 @@ export async function buildApp() {
     genReqId: () => crypto.randomUUID()
   });
 
-  await app.register(cors, { origin: true });
+  await app.register(cors, {
+    origin: env.CORS_ORIGIN
+      ? env.CORS_ORIGIN.split(",").map((origin) => origin.trim())
+      : true
+  });
   await app.register(jwt, { secret: env.JWT_SECRET });
   await app.register(authPlugin);
 

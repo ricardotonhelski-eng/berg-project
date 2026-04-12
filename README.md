@@ -53,7 +53,7 @@ Banco PostgreSQL local:
 
 ```bash
 npm run db:generate
-npm run db:push
+npm run db:migrate
 npm run db:seed
 ```
 
@@ -87,6 +87,7 @@ Variaveis principais:
 ## Documentacao operacional
 
 - Meta Cloud API: [docs/meta-cloud-setup.md](./docs/meta-cloud-setup.md)
+- deploy de piloto: [docs/pilot-deploy-render.md](./docs/pilot-deploy-render.md)
 - prontidao de piloto: [docs/pilot-readiness.md](./docs/pilot-readiness.md)
 - runtime PostgreSQL: [docs/postgresql-migration.md](./docs/postgresql-migration.md)
 - compose opcional para Postgres: [docker-compose.postgres.yml](./docker-compose.postgres.yml)
