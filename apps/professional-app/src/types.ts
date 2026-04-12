@@ -36,6 +36,7 @@ export interface AgendaAppointment {
   startAt: string;
   endAt: string;
   fixedPriceCents: number;
+  cancellationNote?: string | null;
   customer: {
     displayName: string;
   };
@@ -50,6 +51,7 @@ export interface Offer {
   expiresAt: string;
   bookingRequest: {
     id: string;
+    requestMode: "SELECTED_PROFESSIONAL" | "FIRST_AVAILABLE";
     requestedStartAt: string;
     requestedEndAt: string;
     customer: {
@@ -72,11 +74,15 @@ export interface Message {
 
 export interface AppointmentDetail {
   id: string;
+  bookingRequestId: string;
   status: "CONFIRMED" | "COMPLETED" | "CANCELLED";
   startAt: string;
   endAt: string;
   fixedPriceCents: number;
   locationAddress: string;
+  completedAt?: string | null;
+  cancelledAt?: string | null;
+  cancellationNote?: string | null;
   customer: {
     displayName: string;
     whatsappNumber: string;

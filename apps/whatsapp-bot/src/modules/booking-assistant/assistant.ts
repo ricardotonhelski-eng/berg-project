@@ -1,4 +1,11 @@
-import { createBookingRequest, getAvailableProfessionals, getServices } from "../../adapters/api-client";
+import {
+  cancelAppointment,
+  cancelBookingRequest,
+  createBookingRequest,
+  getAvailableProfessionals,
+  getServices,
+  rescheduleAppointment
+} from "../../adapters/api-client";
 import type { BotSession } from "../conversation-state/store";
 import { clearSession, getSession, saveSession } from "../conversation-state/store";
 
@@ -7,6 +14,14 @@ function formatCurrency(cents: number) {
     style: "currency",
     currency: "BRL"
   }).format(cents / 100);
+}
+
+function formatDateTime(value: string) {
+  return new Intl.DateTimeFormat("pt-BR", {
+    dateStyle: "short",
+    timeStyle: "short",
+    timeZone: "America/Sao_Paulo"
+  }).format(new Date(value));
 }
 
 function parseDateTime(text: string) {
@@ -23,7 +38,17 @@ function parseDateTime(text: string) {
 }
 
 function initialReply() {
-  return "Oi! Vou te ajudar a marcar sua manicure. Para começar, qual é o seu nome?";
+  return "Oi! Vou te ajudar a marcar sua manicure. Para comecar, qual e o seu nome?";
+}
+
+function helpReply() {
+  return [
+    "Posso te ajudar com estas opcoes:",
+    "1. Marcar manicure respondendo passo a passo.",
+    "2. CANCELAR PEDIDO <codigo> para cancelar um pedido ainda sem aceite.",
+    "3. CANCELAR ATENDIMENTO <codigo> para cancelar um atendimento confirmado.",
+    "4. REMARCAR <codigo> AAAA-MM-DD HH:mm para pedir um novo horario."
+  ].join("\n");
 }
 
 function buildServiceReply(services: Awaited<ReturnType<typeof getServices>>) {
@@ -54,18 +79,76 @@ function buildConfirmationReply(session: BotSession) {
     "Confirma este pedido?",
     `Cliente: ${session.customerName}`,
     `Servico: ${session.serviceName}`,
-    `Horario: ${session.startAtIso}`,
+    `Horario: ${formatDateTime(session.startAtIso!)}`,
     `Profissional: ${selectedProfessional}`,
     "Responda SIM para confirmar ou NAO para cancelar."
   ].join("\n");
 }
 
+async function handleCommand(phone: string, normalizedText: string) {
+  if (normalizedText.toUpperCase() === "AJUDA") {
+    return {
+      reply: helpReply()
+    };
+  }
+
+  const cancelRequestMatch = normalizedText.match(/^CANCELAR\s+PEDIDO\s+([a-z0-9]+)$/i);
+
+  if (cancelRequestMatch) {
+    await cancelBookingRequest(cancelRequestMatch[1], phone);
+    await clearSession(phone);
+
+    return {
+      reply: "Pedido cancelado com sucesso."
+    };
+  }
+
+  const cancelAppointmentMatch = normalizedText.match(/^CANCELAR\s+ATENDIMENTO\s+([a-z0-9]+)$/i);
+
+  if (cancelAppointmentMatch) {
+    await cancelAppointment(cancelAppointmentMatch[1], phone);
+    await clearSession(phone);
+
+    return {
+      reply: "Atendimento cancelado com sucesso."
+    };
+  }
+
+  const rescheduleMatch = normalizedText.match(/^REMARCAR\s+([a-z0-9]+)\s+(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2})$/i);
+
+  if (rescheduleMatch) {
+    const newStartAt = parseDateTime(rescheduleMatch[2]);
+
+    if (!newStartAt) {
+      return {
+        reply: "Use o formato REMARCAR <codigo> AAAA-MM-DD HH:mm."
+      };
+    }
+
+    const result = await rescheduleAppointment(rescheduleMatch[1], phone, newStartAt.toISOString());
+    await clearSession(phone);
+
+    return {
+      reply: `Remarcacao criada com sucesso. Novo pedido: ${result.nextBookingRequest.id}. Agora vamos aguardar o aceite da profissional.`
+    };
+  }
+
+  return null;
+}
+
 export async function handleInboundMessage(phone: string, text: string) {
   const normalizedText = text.trim();
-  const current = getSession(phone);
+
+  const commandReply = await handleCommand(phone, normalizedText);
+
+  if (commandReply) {
+    return commandReply;
+  }
+
+  const current = await getSession(phone);
 
   if (!current) {
-    saveSession({
+    await saveSession({
       phone,
       step: "ASK_NAME"
     });
@@ -76,7 +159,7 @@ export async function handleInboundMessage(phone: string, text: string) {
   }
 
   if (normalizedText.toUpperCase() === "CANCELAR") {
-    clearSession(phone);
+    await clearSession(phone);
 
     return {
       reply: "Tudo bem. Quando quiser tentar de novo, me mande uma mensagem."
@@ -85,7 +168,8 @@ export async function handleInboundMessage(phone: string, text: string) {
 
   if (current.step === "ASK_NAME") {
     const services = await getServices();
-    saveSession({
+
+    await saveSession({
       ...current,
       step: "ASK_SERVICE",
       customerName: normalizedText
@@ -107,7 +191,7 @@ export async function handleInboundMessage(phone: string, text: string) {
       };
     }
 
-    saveSession({
+    await saveSession({
       ...current,
       step: "ASK_START",
       serviceCode: selectedService.code,
@@ -136,7 +220,7 @@ export async function handleInboundMessage(phone: string, text: string) {
       };
     }
 
-    saveSession({
+    await saveSession({
       ...current,
       step: "ASK_PROFESSIONAL",
       startAtIso: startAt.toISOString(),
@@ -158,7 +242,7 @@ export async function handleInboundMessage(phone: string, text: string) {
     }
 
     if (choice === 0) {
-      const nextSession = saveSession({
+      const nextSession = await saveSession({
         ...current,
         step: "ASK_CONFIRMATION",
         requestMode: "FIRST_AVAILABLE",
@@ -178,7 +262,7 @@ export async function handleInboundMessage(phone: string, text: string) {
       };
     }
 
-    const nextSession = saveSession({
+    const nextSession = await saveSession({
       ...current,
       step: "ASK_CONFIRMATION",
       requestMode: "SELECTED_PROFESSIONAL",
@@ -200,7 +284,7 @@ export async function handleInboundMessage(phone: string, text: string) {
     }
 
     if (answer === "NAO") {
-      clearSession(phone);
+      await clearSession(phone);
 
       return {
         reply: "Pedido cancelado. Se quiser tentar de novo, me mande uma mensagem."
@@ -216,7 +300,7 @@ export async function handleInboundMessage(phone: string, text: string) {
       preferredProfessionalId: current.selectedProfessionalId
     });
 
-    saveSession({
+    await saveSession({
       ...current,
       step: "DONE",
       bookingRequestId: bookingRequest.id
@@ -227,9 +311,7 @@ export async function handleInboundMessage(phone: string, text: string) {
     };
   }
 
-  clearSession(phone);
-
   return {
-    reply: initialReply()
+    reply: `${helpReply()}\n\nSe quiser marcar um novo horario, envie qualquer mensagem para recomecar.`
   };
 }

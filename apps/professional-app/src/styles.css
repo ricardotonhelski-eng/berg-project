@@ -98,12 +98,22 @@ h3 {
   gap: 16px;
 }
 
+.compact-stack {
+  gap: 6px;
+}
+
 .content-grid {
   align-items: start;
 }
 
 .content-grid > * {
   flex: 1;
+}
+
+.stats-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
 }
 
 .card {
@@ -116,6 +126,10 @@ h3 {
 
 .auth-card {
   max-width: 420px;
+}
+
+.compact-card h3 {
+  font-size: 2rem;
 }
 
 .login-shell {
@@ -140,6 +154,20 @@ h3 {
 
 .align-right {
   text-align: right;
+}
+
+.detail-grid {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 8px 12px;
+}
+
+.detail-grid span {
+  color: rgba(22, 36, 32, 0.64);
+}
+
+.detail-grid-wide {
+  margin: 20px 0;
 }
 
 .primary-button,
@@ -180,6 +208,36 @@ textarea {
   color: #b24735;
 }
 
+.muted-text {
+  color: rgba(22, 36, 32, 0.64);
+}
+
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: fit-content;
+  padding: 6px 10px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.status-confirmed {
+  background: rgba(17, 108, 94, 0.12);
+  color: #0b5d51;
+}
+
+.status-completed {
+  background: rgba(48, 87, 168, 0.12);
+  color: #3057a8;
+}
+
+.status-cancelled {
+  background: rgba(178, 71, 53, 0.12);
+  color: #b24735;
+}
+
 @media (max-width: 760px) {
   .topbar,
   .header-row,
@@ -187,5 +245,9 @@ textarea {
   .content-grid,
   .button-row {
     flex-direction: column;
+  }
+
+  .stats-row {
+    grid-template-columns: 1fr;
   }
 }

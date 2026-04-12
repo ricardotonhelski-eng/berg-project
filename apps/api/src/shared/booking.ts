@@ -1,19 +1,34 @@
-import { AppError, invariant } from "../lib/errors";
-import { prisma } from "../lib/prisma";
+import { env } from "../config/env";
 import { Prisma } from "../generated/prisma/client";
-import { assertProfessionalEligible, getEligibleProfessionals, hasAppointmentConflict, toRequestedEndAt } from "./scheduling";
+import { AppError, invariant } from "../lib/errors";
+import {
+  buildAppointmentConfirmedMessage,
+  buildBookingUnfulfilledMessage,
+  enqueueNotification
+} from "../lib/notifications";
+import { prisma } from "../lib/prisma";
+import {
+  assertProfessionalEligibleForClient,
+  getEligibleProfessionalsForClient,
+  hasAppointmentConflict,
+  toRequestedEndAt
+} from "./scheduling";
 
-const OFFER_EXPIRATION_MINUTES = 10;
+const OFFER_EXPIRATION_MINUTES = env.OFFER_EXPIRATION_MINUTES;
 
-export async function createBookingRequest(input: {
+type PrismaClientLike = Prisma.TransactionClient | typeof prisma;
+
+interface CreateBookingRequestInput {
   customerName: string;
   whatsappNumber: string;
   serviceCode: string;
   startAt: Date;
   requestMode: "SELECTED_PROFESSIONAL" | "FIRST_AVAILABLE";
   preferredProfessionalId?: string;
-}) {
-  const service = await prisma.serviceDefinition.findUnique({
+}
+
+async function createBookingRequestRecord(client: PrismaClientLike, input: CreateBookingRequestInput) {
+  const service = await client.serviceDefinition.findUnique({
     where: {
       code: input.serviceCode
     }
@@ -28,12 +43,18 @@ export async function createBookingRequest(input: {
   if (input.requestMode === "SELECTED_PROFESSIONAL") {
     invariant(input.preferredProfessionalId, 400, "Preferred professional is required");
 
-    const isEligible = await assertProfessionalEligible(input.preferredProfessionalId, input.serviceCode, input.startAt, endAt);
-    invariant(isEligible, 409, "Selected professional is not available");
+    const isEligible = await assertProfessionalEligibleForClient(
+      client,
+      input.preferredProfessionalId,
+      input.serviceCode,
+      input.startAt,
+      endAt
+    );
 
+    invariant(isEligible, 409, "Selected professional is not available");
     eligibleProfessionalIds = [input.preferredProfessionalId];
   } else {
-    const eligibleProfessionals = await getEligibleProfessionals(input.serviceCode, input.startAt, endAt);
+    const eligibleProfessionals = await getEligibleProfessionalsForClient(client, input.serviceCode, input.startAt, endAt);
     invariant(eligibleProfessionals.length > 0, 409, "No professionals available for this slot");
 
     eligibleProfessionalIds = eligibleProfessionals.map((professional) => professional.id);
@@ -41,62 +62,169 @@ export async function createBookingRequest(input: {
 
   const expiresAt = new Date(Date.now() + OFFER_EXPIRATION_MINUTES * 60_000);
 
+  const customer = await client.customer.upsert({
+    where: {
+      whatsappNumber: input.whatsappNumber
+    },
+    update: {
+      displayName: input.customerName
+    },
+    create: {
+      whatsappNumber: input.whatsappNumber,
+      displayName: input.customerName
+    }
+  });
+
+  const bookingRequest = await client.bookingRequest.create({
+    data: {
+      customerId: customer.id,
+      requestedServiceCode: input.serviceCode,
+      requestedStartAt: input.startAt,
+      requestedEndAt: endAt,
+      requestMode: input.requestMode,
+      preferredProfessionalId: input.preferredProfessionalId
+    }
+  });
+
+  await client.dispatchOffer.createMany({
+    data: eligibleProfessionalIds.map((professionalId) => ({
+      bookingRequestId: bookingRequest.id,
+      professionalId,
+      status: "PENDING",
+      expiresAt
+    }))
+  });
+
+  return client.bookingRequest.findUniqueOrThrow({
+    where: {
+      id: bookingRequest.id
+    },
+    include: {
+      customer: true,
+      requestedService: true,
+      preferredProfessional: true,
+      offers: {
+        include: {
+          professional: true
+        },
+        orderBy: {
+          createdAt: "asc"
+        }
+      }
+    }
+  });
+}
+
+async function markBookingRequestUnfulfilled(
+  client: Prisma.TransactionClient,
+  bookingRequestId: string,
+  reason: "rejected" | "expired"
+) {
+  const bookingRequest = await client.bookingRequest.findUnique({
+    where: {
+      id: bookingRequestId
+    },
+    include: {
+      customer: true,
+      requestedService: true
+    }
+  });
+
+  if (!bookingRequest || bookingRequest.status !== "OPEN") {
+    return null;
+  }
+
+  await client.bookingRequest.update({
+    where: {
+      id: bookingRequest.id
+    },
+    data: {
+      status: "UNFULFILLED"
+    }
+  });
+
+  await enqueueNotification(client, {
+    whatsappNumber: bookingRequest.customer.whatsappNumber,
+    customerId: bookingRequest.customerId,
+    bookingRequestId: bookingRequest.id,
+    kind: "BOOKING_UNFULFILLED",
+    body: buildBookingUnfulfilledMessage({
+      requestMode: bookingRequest.requestMode,
+      startAt: bookingRequest.requestedStartAt,
+      reason
+    })
+  });
+
+  return bookingRequest;
+}
+
+export async function createBookingRequest(input: CreateBookingRequestInput) {
+  return prisma.$transaction((tx) => createBookingRequestRecord(tx, input));
+}
+
+export async function processExpiredOffers(now = new Date()) {
   return prisma.$transaction(async (tx) => {
-    const customer = await tx.customer.upsert({
+    const expiredOffers = await tx.dispatchOffer.findMany({
       where: {
-        whatsappNumber: input.whatsappNumber
-      },
-      update: {
-        displayName: input.customerName
-      },
-      create: {
-        whatsappNumber: input.whatsappNumber,
-        displayName: input.customerName
-      }
-    });
-
-    const bookingRequest = await tx.bookingRequest.create({
-      data: {
-        customerId: customer.id,
-        requestedServiceCode: input.serviceCode,
-        requestedStartAt: input.startAt,
-        requestedEndAt: endAt,
-        requestMode: input.requestMode,
-        preferredProfessionalId: input.preferredProfessionalId
-      }
-    });
-
-    await tx.dispatchOffer.createMany({
-      data: eligibleProfessionalIds.map((professionalId) => ({
-        bookingRequestId: bookingRequest.id,
-        professionalId,
         status: "PENDING",
-        expiresAt
-      }))
-    });
-
-    return tx.bookingRequest.findUniqueOrThrow({
-      where: {
-        id: bookingRequest.id
-      },
-      include: {
-        customer: true,
-        requestedService: true,
-        preferredProfessional: true,
-        offers: {
-          include: {
-            professional: true
-          },
-          orderBy: {
-            createdAt: "asc"
-          }
+        expiresAt: {
+          lte: now
         }
       }
     });
+
+    if (expiredOffers.length === 0) {
+      return {
+        expiredOffers: 0,
+        unfulfilledRequests: 0
+      };
+    }
+
+    const offerIds = expiredOffers.map((offer) => offer.id);
+    const bookingRequestIds = [...new Set(expiredOffers.map((offer) => offer.bookingRequestId))];
+
+    await tx.dispatchOffer.updateMany({
+      where: {
+        id: {
+          in: offerIds
+        },
+        status: "PENDING"
+      },
+      data: {
+        status: "EXPIRED",
+        respondedAt: now
+      }
+    });
+
+    let unfulfilledRequests = 0;
+
+    for (const bookingRequestId of bookingRequestIds) {
+      const remainingPending = await tx.dispatchOffer.count({
+        where: {
+          bookingRequestId,
+          status: "PENDING"
+        }
+      });
+
+      if (remainingPending === 0) {
+        const closed = await markBookingRequestUnfulfilled(tx, bookingRequestId, "expired");
+
+        if (closed) {
+          unfulfilledRequests += 1;
+        }
+      }
+    }
+
+    return {
+      expiredOffers: offerIds.length,
+      unfulfilledRequests
+    };
   });
 }
 
 export async function rejectOffer(offerId: string, professionalId: string) {
+  await processExpiredOffers();
+
   return prisma.$transaction(async (tx) => {
     const offer = await tx.dispatchOffer.findUnique({
       where: {
@@ -130,14 +258,7 @@ export async function rejectOffer(offerId: string, professionalId: string) {
     });
 
     if (openOffers === 0) {
-      await tx.bookingRequest.update({
-        where: {
-          id: offer.bookingRequestId
-        },
-        data: {
-          status: "UNFULFILLED"
-        }
-      });
+      await markBookingRequestUnfulfilled(tx, offer.bookingRequestId, "rejected");
     }
 
     return tx.dispatchOffer.findUniqueOrThrow({
@@ -152,6 +273,8 @@ export async function rejectOffer(offerId: string, professionalId: string) {
 }
 
 export async function acceptOffer(offerId: string, professionalId: string) {
+  await processExpiredOffers();
+
   return prisma
     .$transaction(async (tx) => {
       const offer = await tx.dispatchOffer.findUnique({
@@ -180,7 +303,8 @@ export async function acceptOffer(offerId: string, professionalId: string) {
       invariant(offer.expiresAt.getTime() > Date.now(), 409, "Offer has expired");
       invariant(offer.bookingRequest.status === "OPEN", 409, "Booking request is no longer open");
 
-      const stillEligible = await assertProfessionalEligible(
+      const stillEligible = await assertProfessionalEligibleForClient(
+        tx,
         professionalId,
         offer.bookingRequest.requestedServiceCode,
         offer.bookingRequest.requestedStartAt,
@@ -264,6 +388,21 @@ export async function acceptOffer(offerId: string, professionalId: string) {
         }
       });
 
+      await enqueueNotification(tx, {
+        whatsappNumber: offer.bookingRequest.customer.whatsappNumber,
+        customerId: offer.bookingRequest.customerId,
+        bookingRequestId: offer.bookingRequestId,
+        appointmentId: appointment.id,
+        kind: "APPOINTMENT_CONFIRMED",
+        body: buildAppointmentConfirmedMessage({
+          professionalName: offer.professional.fullName,
+          serviceName: offer.bookingRequest.requestedService.name,
+          startAt: appointment.startAt,
+          locationAddress: appointment.locationAddress,
+          appointmentId: appointment.id
+        })
+      });
+
       return tx.appointment.findUniqueOrThrow({
         where: {
           id: appointment.id
@@ -295,4 +434,74 @@ export async function acceptOffer(offerId: string, professionalId: string) {
 
       throw error;
     });
+}
+
+export async function cancelBookingRequest(requestId: string, whatsappNumber: string) {
+  await processExpiredOffers();
+
+  return prisma.$transaction(async (tx) => {
+    const bookingRequest = await tx.bookingRequest.findUnique({
+      where: {
+        id: requestId
+      },
+      include: {
+        customer: true,
+        offers: true,
+        requestedService: true
+      }
+    });
+
+    invariant(bookingRequest, 404, "Booking request not found");
+    invariant(bookingRequest.customer.whatsappNumber === whatsappNumber, 403, "Forbidden");
+    invariant(bookingRequest.status === "OPEN", 409, "Booking request can no longer be cancelled");
+
+    await tx.bookingRequest.update({
+      where: {
+        id: bookingRequest.id
+      },
+      data: {
+        status: "CANCELLED"
+      }
+    });
+
+    await tx.dispatchOffer.updateMany({
+      where: {
+        bookingRequestId: bookingRequest.id,
+        status: "PENDING"
+      },
+      data: {
+        status: "SUPERSEDED",
+        respondedAt: new Date()
+      }
+    });
+
+    return tx.bookingRequest.findUniqueOrThrow({
+      where: {
+        id: bookingRequest.id
+      },
+      include: {
+        customer: true,
+        requestedService: true,
+        offers: {
+          include: {
+            professional: true
+          },
+          orderBy: {
+            createdAt: "asc"
+          }
+        }
+      }
+    });
+  });
+}
+
+export async function createRescheduledBookingRequest(
+  client: Prisma.TransactionClient,
+  input: Omit<CreateBookingRequestInput, "requestMode" | "preferredProfessionalId"> & { preferredProfessionalId: string }
+) {
+  return createBookingRequestRecord(client, {
+    ...input,
+    requestMode: "SELECTED_PROFESSIONAL",
+    preferredProfessionalId: input.preferredProfessionalId
+  });
 }

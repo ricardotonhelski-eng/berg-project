@@ -13,6 +13,7 @@ import { availabilityRoutes } from "./modules/availability/routes";
 import { bookingRequestRoutes } from "./modules/booking-requests/routes";
 import { conversationRoutes } from "./modules/conversations/routes";
 import { dispatchRoutes } from "./modules/dispatch/routes";
+import { internalRoutes } from "./modules/internal/routes";
 import { serviceCatalogRoutes } from "./modules/service-catalog/routes";
 
 export async function buildApp() {
@@ -31,6 +32,7 @@ export async function buildApp() {
   await app.register(dispatchRoutes);
   await app.register(appointmentRoutes);
   await app.register(conversationRoutes);
+  await app.register(internalRoutes, { prefix: "/internal" });
 
   app.setErrorHandler((error, _request, reply) => {
     if (error instanceof AppError) {

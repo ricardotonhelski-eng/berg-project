@@ -42,6 +42,15 @@ enum AppointmentStatus {
   CANCELLED
 }
 
+enum BotSessionStep {
+  ASK_NAME
+  ASK_SERVICE
+  ASK_START
+  ASK_PROFESSIONAL
+  ASK_CONFIRMATION
+  DONE
+}
+
 enum MessageSenderType {
   CUSTOMER
   PROFESSIONAL
@@ -52,6 +61,20 @@ enum MessageChannel {
   WHATSAPP
   PRO_APP
   SYSTEM
+}
+
+enum NotificationKind {
+  APPOINTMENT_CONFIRMED
+  BOOKING_UNFULFILLED
+  APPOINTMENT_CANCELLED
+  APPOINTMENT_RESCHEDULED
+  APPOINTMENT_COMPLETED
+}
+
+enum NotificationStatus {
+  PENDING
+  SENT
+  FAILED
 }
 
 model Professional {
@@ -117,6 +140,7 @@ model Customer {
   updatedAt       DateTime         @updatedAt
   bookingRequests BookingRequest[]
   appointments    Appointment[]
+  notifications   Notification[]
 }
 
 model BookingRequest {
@@ -137,6 +161,7 @@ model BookingRequest {
   assignedProfessional    Professional?        @relation("AssignedProfessional", fields: [assignedProfessionalId], references: [id], onDelete: SetNull)
   offers                  DispatchOffer[]
   appointment             Appointment?
+  notifications           Notification[]
 
   @@index([status])
 }
@@ -169,6 +194,8 @@ model Appointment {
   fixedPriceCents  Int
   locationAddress  String
   completedAt      DateTime?
+  cancelledAt      DateTime?
+  cancellationNote String?
   createdAt        DateTime          @default(now())
   updatedAt        DateTime          @updatedAt
   bookingRequest   BookingRequest    @relation(fields: [bookingRequestId], references: [id], onDelete: Cascade)
@@ -177,6 +204,7 @@ model Appointment {
   service          ServiceDefinition @relation(fields: [serviceCode], references: [code], onDelete: Restrict)
   conversation     Conversation?
   review           Review?
+  notifications    Notification[]
 
   @@index([professionalId, startAt, endAt])
   @@index([customerId, startAt])
@@ -211,4 +239,40 @@ model Review {
   comment       String?
   createdAt     DateTime    @default(now())
   appointment   Appointment @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+}
+
+model BotSession {
+  phone                      String             @id
+  step                       BotSessionStep
+  customerName               String?
+  serviceCode                String?
+  serviceName                String?
+  startAtIso                 String?
+  availableProfessionalsJson String?
+  selectedProfessionalId     String?
+  requestMode                BookingRequestMode?
+  bookingRequestId           String?
+  createdAt                  DateTime           @default(now())
+  updatedAt                  DateTime           @updatedAt
+}
+
+model Notification {
+  id               String             @id @default(cuid())
+  whatsappNumber   String
+  customerId       String?
+  bookingRequestId String?
+  appointmentId    String?
+  kind             NotificationKind
+  status           NotificationStatus @default(PENDING)
+  body             String
+  errorMessage     String?
+  createdAt        DateTime           @default(now())
+  sentAt           DateTime?
+  updatedAt        DateTime           @updatedAt
+  customer         Customer?          @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  bookingRequest   BookingRequest?    @relation(fields: [bookingRequestId], references: [id], onDelete: SetNull)
+  appointment      Appointment?       @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt])
+  @@index([whatsappNumber, createdAt])
 }

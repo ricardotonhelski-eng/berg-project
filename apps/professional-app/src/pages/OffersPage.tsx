@@ -25,9 +25,9 @@ export function OffersPage() {
   const [offers, setOffers] = useState<Offer[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [busyOfferId, setBusyOfferId] = useState<string | null>(null);
 
   async function loadOffers() {
-    setLoading(true);
     setError(null);
 
     try {
@@ -44,27 +44,50 @@ export function OffersPage() {
   }
 
   useEffect(() => {
+    setLoading(true);
     void loadOffers();
+
+    const interval = window.setInterval(() => {
+      void loadOffers();
+    }, 15000);
+
+    return () => {
+      window.clearInterval(interval);
+    };
   }, [token]);
 
   async function handleAccept(offerId: string) {
-    const appointment = await apiRequest<{ id: string }>(`/me/offers/${offerId}/accept`, {
-      method: "POST",
-      token: token ?? undefined
-    });
+    setBusyOfferId(offerId);
 
-    await loadOffers();
-    navigate(`/appointments/${appointment.id}`);
+    try {
+      const appointment = await apiRequest<{ id: string }>(`/me/offers/${offerId}/accept`, {
+        method: "POST",
+        token: token ?? undefined
+      });
+
+      await loadOffers();
+      navigate(`/appointments/${appointment.id}`);
+    } finally {
+      setBusyOfferId(null);
+    }
   }
 
   async function handleReject(offerId: string) {
-    await apiRequest(`/me/offers/${offerId}/reject`, {
-      method: "POST",
-      token: token ?? undefined
-    });
+    setBusyOfferId(offerId);
 
-    await loadOffers();
+    try {
+      await apiRequest(`/me/offers/${offerId}/reject`, {
+        method: "POST",
+        token: token ?? undefined
+      });
+
+      await loadOffers();
+    } finally {
+      setBusyOfferId(null);
+    }
   }
+
+  const pendingOffers = offers.filter((offer) => offer.status === "PENDING");
 
   return (
     <main className="shell page-stack">
@@ -72,6 +95,7 @@ export function OffersPage() {
         <div>
           <p className="eyebrow">Chamados</p>
           <h2>Novos pedidos</h2>
+          <p className="muted-text">A primeira profissional disponivel que aceitar fica com o atendimento.</p>
         </div>
 
         <button type="button" className="secondary-button" onClick={() => void loadOffers()}>
@@ -84,31 +108,48 @@ export function OffersPage() {
 
       {!loading && !error ? (
         <section className="stack">
-          {offers.filter((offer) => offer.status === "PENDING").length === 0 ? (
-            <article className="card">Nenhum chamado pendente.</article>
-          ) : null}
+          {pendingOffers.length === 0 ? <article className="card">Nenhum chamado pendente.</article> : null}
 
-          {offers
-            .filter((offer) => offer.status === "PENDING")
-            .map((offer) => (
-              <article key={offer.id} className="card offer-card">
+          {pendingOffers.map((offer) => (
+            <article key={offer.id} className="card offer-card">
+              <div className="stack compact-stack">
                 <div>
                   <h3>{offer.bookingRequest.customer.displayName}</h3>
                   <p>{offer.bookingRequest.requestedService.name}</p>
-                  <p>{formatDateTime(offer.bookingRequest.requestedStartAt)}</p>
-                  <strong>{formatCurrency(offer.bookingRequest.requestedService.fixedPriceCents)}</strong>
                 </div>
 
-                <div className="button-row">
-                  <button type="button" className="secondary-button" onClick={() => void handleReject(offer.id)}>
-                    Recusar
-                  </button>
-                  <button type="button" className="primary-button" onClick={() => void handleAccept(offer.id)}>
-                    Aceitar
-                  </button>
+                <div className="detail-grid">
+                  <span>Horario</span>
+                  <strong>{formatDateTime(offer.bookingRequest.requestedStartAt)}</strong>
+                  <span>Expira em</span>
+                  <strong>{formatDateTime(offer.expiresAt)}</strong>
+                  <span>Modo</span>
+                  <strong>{offer.bookingRequest.requestMode === "FIRST_AVAILABLE" ? "Primeira disponivel" : "Escolhida"}</strong>
+                  <span>Valor</span>
+                  <strong>{formatCurrency(offer.bookingRequest.requestedService.fixedPriceCents)}</strong>
                 </div>
-              </article>
-            ))}
+              </div>
+
+              <div className="button-row">
+                <button
+                  type="button"
+                  className="secondary-button"
+                  onClick={() => void handleReject(offer.id)}
+                  disabled={busyOfferId === offer.id}
+                >
+                  Recusar
+                </button>
+                <button
+                  type="button"
+                  className="primary-button"
+                  onClick={() => void handleAccept(offer.id)}
+                  disabled={busyOfferId === offer.id}
+                >
+                  {busyOfferId === offer.id ? "Processando..." : "Aceitar"}
+                </button>
+              </div>
+            </article>
+          ))}
         </section>
       ) : null}
     </main>

@@ -3,6 +3,8 @@ import { z } from "zod";
 
 import { AppError, invariant } from "../../lib/errors";
 import { prisma } from "../../lib/prisma";
+import { cancelAppointment, completeAppointment, rescheduleAppointment } from "../../shared/appointments";
+import { processExpiredOffers } from "../../shared/booking";
 
 const agendaQuerySchema = z.object({
   from: z.coerce.date().optional(),
@@ -18,6 +20,8 @@ function getAgendaRange(query: z.infer<typeof agendaQuerySchema>) {
 
 export const appointmentRoutes: FastifyPluginAsync = async (app) => {
   app.get("/me/agenda", { preHandler: app.authenticate }, async (request) => {
+    await processExpiredOffers();
+
     const query = agendaQuerySchema.parse(request.query);
     const range = getAgendaRange(query);
 
@@ -48,6 +52,8 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
   });
 
   app.get("/me/appointments/:id", { preHandler: app.authenticate }, async (request) => {
+    await processExpiredOffers();
+
     const params = z.object({ id: z.string().cuid() }).parse(request.params);
 
     const appointment = await prisma.appointment.findUnique({
@@ -79,25 +85,38 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
 
   app.post("/me/appointments/:id/complete", { preHandler: app.authenticate }, async (request) => {
     const params = z.object({ id: z.string().cuid() }).parse(request.params);
+    return completeAppointment(params.id, request.userContext!.professionalId);
+  });
 
-    const appointment = await prisma.appointment.findUnique({
-      where: {
-        id: params.id
-      }
+  app.post("/public/appointments/:id/cancel", async (request) => {
+    const params = z.object({ id: z.string().cuid() }).parse(request.params);
+    const body = z
+      .object({
+        whatsappNumber: z.string().min(8),
+        note: z.string().max(300).optional()
+      })
+      .parse(request.body);
+
+    return cancelAppointment({
+      appointmentId: params.id,
+      whatsappNumber: body.whatsappNumber,
+      note: body.note
     });
+  });
 
-    invariant(appointment, 404, "Appointment not found");
-    invariant(appointment.professionalId === request.userContext!.professionalId, 403, "Forbidden");
-    invariant(appointment.status === "CONFIRMED", 409, "Appointment cannot be completed");
+  app.post("/public/appointments/:id/reschedule", async (request) => {
+    const params = z.object({ id: z.string().cuid() }).parse(request.params);
+    const body = z
+      .object({
+        whatsappNumber: z.string().min(8),
+        newStartAt: z.coerce.date()
+      })
+      .parse(request.body);
 
-    return prisma.appointment.update({
-      where: {
-        id: appointment.id
-      },
-      data: {
-        status: "COMPLETED",
-        completedAt: new Date()
-      }
+    return rescheduleAppointment({
+      appointmentId: params.id,
+      whatsappNumber: body.whatsappNumber,
+      newStartAt: body.newStartAt
     });
   });
 

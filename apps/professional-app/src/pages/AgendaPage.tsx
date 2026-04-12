@@ -27,6 +27,18 @@ function formatCurrency(cents: number) {
   }).format(cents / 100);
 }
 
+function statusLabel(status: AgendaAppointment["status"]) {
+  if (status === "CONFIRMED") {
+    return "Confirmado";
+  }
+
+  if (status === "COMPLETED") {
+    return "Concluido";
+  }
+
+  return "Cancelado";
+}
+
 export function AgendaPage() {
   const { token, profile } = useAuth();
   const [data, setData] = useState<{
@@ -36,47 +48,70 @@ export function AgendaPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  async function load() {
+    setError(null);
+
+    try {
+      const nextData = await apiRequest<{ availability: AvailabilityRule[]; appointments: AgendaAppointment[] }>("/me/agenda", {
+        token: token ?? undefined
+      });
+
+      setData(nextData);
+    } catch (nextError) {
+      setError(nextError instanceof Error ? nextError.message : "Falha ao carregar agenda");
+    } finally {
+      setLoading(false);
+    }
+  }
+
   useEffect(() => {
     let active = true;
 
-    async function load() {
-      setLoading(true);
-      setError(null);
-
-      try {
-        const nextData = await apiRequest<{ availability: AvailabilityRule[]; appointments: AgendaAppointment[] }>("/me/agenda", {
-          token: token ?? undefined
-        });
-
-        if (active) {
-          setData(nextData);
-        }
-      } catch (nextError) {
-        if (active) {
-          setError(nextError instanceof Error ? nextError.message : "Falha ao carregar agenda");
-        }
-      } finally {
-        if (active) {
-          setLoading(false);
-        }
-      }
-    }
+    setLoading(true);
 
     void load();
 
+    const interval = window.setInterval(() => {
+      if (active) {
+        void load();
+      }
+    }, 30000);
+
     return () => {
       active = false;
+      window.clearInterval(interval);
     };
   }, [token]);
 
+  const confirmedAppointments = data?.appointments.filter((appointment) => appointment.status === "CONFIRMED") ?? [];
+  const completedAppointments = data?.appointments.filter((appointment) => appointment.status === "COMPLETED") ?? [];
+
   return (
     <main className="shell page-stack">
-      <section className="card intro-card">
+      <section className="card intro-card header-row">
         <div>
           <p className="eyebrow">Agenda</p>
           <h2>{profile?.fullName}</h2>
           <p>{profile?.locationAddress}</p>
         </div>
+
+        <button type="button" className="secondary-button" onClick={() => void load()}>
+          Atualizar
+        </button>
+      </section>
+
+      <section className="stats-row">
+        <article className="card compact-card">
+          <p className="eyebrow">Hoje e proximos dias</p>
+          <h3>{confirmedAppointments.length}</h3>
+          <p>Atendimentos confirmados</p>
+        </article>
+
+        <article className="card compact-card">
+          <p className="eyebrow">Historico recente</p>
+          <h3>{completedAppointments.length}</h3>
+          <p>Atendimentos concluidos</p>
+        </article>
       </section>
 
       {loading ? <section className="card">Carregando agenda...</section> : null}
@@ -108,11 +143,15 @@ export function AgendaPage() {
               {data?.appointments.length ? (
                 data.appointments.map((appointment) => (
                   <Link key={appointment.id} className="list-item link-item" to={`/appointments/${appointment.id}`}>
-                    <div>
+                    <div className="stack compact-stack">
                       <strong>{appointment.customer.displayName}</strong>
                       <p>{appointment.service.name}</p>
+                      <span className={`status-pill status-${appointment.status.toLowerCase()}`}>
+                        {statusLabel(appointment.status)}
+                      </span>
+                      {appointment.cancellationNote ? <span className="muted-text">{appointment.cancellationNote}</span> : null}
                     </div>
-                    <div className="align-right">
+                    <div className="align-right stack compact-stack">
                       <span>{formatDateTime(appointment.startAt)}</span>
                       <strong>{formatCurrency(appointment.fixedPriceCents)}</strong>
                     </div>

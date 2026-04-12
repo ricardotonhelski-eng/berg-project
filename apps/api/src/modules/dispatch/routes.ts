@@ -2,11 +2,13 @@ import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
 
 import { prisma } from "../../lib/prisma";
-import { acceptOffer, rejectOffer } from "../../shared/booking";
+import { acceptOffer, processExpiredOffers, rejectOffer } from "../../shared/booking";
 
 export const dispatchRoutes: FastifyPluginAsync = async (app) => {
-  app.get("/me/offers", { preHandler: app.authenticate }, async (request) =>
-    prisma.dispatchOffer.findMany({
+  app.get("/me/offers", { preHandler: app.authenticate }, async (request) => {
+    await processExpiredOffers();
+
+    return prisma.dispatchOffer.findMany({
       where: {
         professionalId: request.userContext!.professionalId
       },
@@ -19,8 +21,8 @@ export const dispatchRoutes: FastifyPluginAsync = async (app) => {
         }
       },
       orderBy: [{ status: "asc" }, { createdAt: "desc" }]
-    })
-  );
+    });
+  });
 
   app.post("/me/offers/:id/accept", { preHandler: app.authenticate }, async (request) => {
     const params = z.object({ id: z.string().cuid() }).parse(request.params);

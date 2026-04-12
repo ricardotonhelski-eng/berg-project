@@ -10,9 +10,11 @@ const adapter = new PrismaBetterSqlite3({
   url: env.DATABASE_URL
 });
 
-const prisma = new PrismaClient({ adapter });
+const prisma: InstanceType<typeof PrismaClient> = new PrismaClient({ adapter });
 
 async function main() {
+  await prisma.notification.deleteMany();
+  await prisma.botSession.deleteMany();
   await prisma.message.deleteMany();
   await prisma.conversation.deleteMany();
   await prisma.review.deleteMany();

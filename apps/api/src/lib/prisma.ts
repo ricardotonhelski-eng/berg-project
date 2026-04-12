@@ -7,4 +7,4 @@ const adapter = new PrismaBetterSqlite3({
   url: env.DATABASE_URL
 });
 
-export const prisma = new PrismaClient({ adapter });
+export const prisma: InstanceType<typeof PrismaClient> = new PrismaClient({ adapter });

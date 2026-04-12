@@ -75,7 +75,16 @@ export async function hasAppointmentConflict(
 }
 
 export async function getEligibleProfessionals(serviceCode: string, startAt: Date, endAt: Date) {
-  const professionals = await prisma.professional.findMany({
+  return getEligibleProfessionalsForClient(prisma, serviceCode, startAt, endAt);
+}
+
+export async function getEligibleProfessionalsForClient(
+  client: Prisma.TransactionClient | typeof prisma,
+  serviceCode: string,
+  startAt: Date,
+  endAt: Date
+) {
+  const professionals = await client.professional.findMany({
     where: {
       status: "ACTIVE",
       acceptsNewRequests: true,
@@ -99,7 +108,7 @@ export async function getEligibleProfessionals(serviceCode: string, startAt: Dat
       continue;
     }
 
-    if (await hasAppointmentConflict(professional.id, startAt, endAt)) {
+    if (await hasAppointmentConflict(professional.id, startAt, endAt, client)) {
       continue;
     }
 
@@ -115,7 +124,17 @@ export async function getEligibleProfessionals(serviceCode: string, startAt: Dat
 }
 
 export async function assertProfessionalEligible(professionalId: string, serviceCode: string, startAt: Date, endAt: Date) {
-  const professional = await prisma.professional.findUnique({
+  return assertProfessionalEligibleForClient(prisma, professionalId, serviceCode, startAt, endAt);
+}
+
+export async function assertProfessionalEligibleForClient(
+  client: Prisma.TransactionClient | typeof prisma,
+  professionalId: string,
+  serviceCode: string,
+  startAt: Date,
+  endAt: Date
+) {
+  const professional = await client.professional.findUnique({
     where: {
       id: professionalId
     },
@@ -133,7 +152,7 @@ export async function assertProfessionalEligible(professionalId: string, service
     return false;
   }
 
-  if (await hasAppointmentConflict(professional.id, startAt, endAt)) {
+  if (await hasAppointmentConflict(professional.id, startAt, endAt, client)) {
     return false;
   }
 

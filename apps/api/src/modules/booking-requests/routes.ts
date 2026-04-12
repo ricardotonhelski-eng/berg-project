@@ -2,7 +2,7 @@ import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
 
 import { prisma } from "../../lib/prisma";
-import { createBookingRequest } from "../../shared/booking";
+import { cancelBookingRequest, createBookingRequest, processExpiredOffers } from "../../shared/booking";
 
 const createBookingRequestSchema = z.object({
   customerName: z.string().min(2),
@@ -22,6 +22,8 @@ export const bookingRequestRoutes: FastifyPluginAsync = async (app) => {
   });
 
   app.get("/public/booking-requests/:id", async (request) => {
+    await processExpiredOffers();
+
     const params = z.object({ id: z.string().cuid() }).parse(request.params);
 
     return prisma.bookingRequest.findUniqueOrThrow({
@@ -43,5 +45,12 @@ export const bookingRequestRoutes: FastifyPluginAsync = async (app) => {
         }
       }
     });
+  });
+
+  app.post("/public/booking-requests/:id/cancel", async (request) => {
+    const params = z.object({ id: z.string().cuid() }).parse(request.params);
+    const body = z.object({ whatsappNumber: z.string().min(8) }).parse(request.body);
+
+    return cancelBookingRequest(params.id, body.whatsappNumber);
   });
 };

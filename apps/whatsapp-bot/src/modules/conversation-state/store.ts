@@ -1,36 +1,33 @@
-export interface AvailableProfessionalOption {
-  id: string;
-  fullName: string;
-  salonName: string;
-  locationAddress: string;
-  fixedPriceCents: number;
-  durationMinutes: number;
-}
+import { clearBotSession, getBotSession, saveBotSession } from "../../adapters/api-client";
+import type { AvailableProfessional, BotSessionPayload } from "../../adapters/api-client";
 
-export interface BotSession {
+export interface AvailableProfessionalOption extends AvailableProfessional {}
+
+export interface BotSession extends BotSessionPayload {
   phone: string;
-  step: "ASK_NAME" | "ASK_SERVICE" | "ASK_START" | "ASK_PROFESSIONAL" | "ASK_CONFIRMATION" | "DONE";
-  customerName?: string;
-  serviceCode?: string;
-  serviceName?: string;
-  startAtIso?: string;
-  availableProfessionals?: AvailableProfessionalOption[];
-  selectedProfessionalId?: string;
-  requestMode?: "SELECTED_PROFESSIONAL" | "FIRST_AVAILABLE";
-  bookingRequestId?: string;
 }
 
-const sessions = new Map<string, BotSession>();
-
-export function getSession(phone: string) {
-  return sessions.get(phone);
+export async function getSession(phone: string) {
+  const response = await getBotSession(phone);
+  return response.session;
 }
 
-export function saveSession(session: BotSession) {
-  sessions.set(session.phone, session);
-  return session;
+export async function saveSession(session: BotSession) {
+  const response = await saveBotSession(session.phone, {
+    step: session.step,
+    customerName: session.customerName,
+    serviceCode: session.serviceCode,
+    serviceName: session.serviceName,
+    startAtIso: session.startAtIso,
+    availableProfessionals: session.availableProfessionals,
+    selectedProfessionalId: session.selectedProfessionalId,
+    requestMode: session.requestMode,
+    bookingRequestId: session.bookingRequestId
+  });
+
+  return response.session;
 }
 
-export function clearSession(phone: string) {
-  sessions.delete(phone);
+export async function clearSession(phone: string) {
+  await clearBotSession(phone);
 }
