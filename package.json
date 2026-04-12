@@ -13,6 +13,8 @@
     "db:generate": "npm run prisma:generate --workspace @berg/api",
     "db:push": "npm run prisma:push --workspace @berg/api",
     "db:seed": "npm run prisma:seed --workspace @berg/api",
+    "pilot:postgres:up": "docker compose -f docker-compose.postgres.yml up -d",
+    "pilot:postgres:down": "docker compose -f docker-compose.postgres.yml down",
     "build": "npm run api:build && npm run bot:build && npm run professional-app:build"
   },
   "workspaces": [

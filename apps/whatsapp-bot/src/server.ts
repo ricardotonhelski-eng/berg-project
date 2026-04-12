@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 
-import Fastify from "fastify";
+import fastify, { type FastifyReply, type FastifyRequest } from "fastify";
 import fastifyRawBody from "fastify-raw-body";
 import { z } from "zod";
 
@@ -26,17 +26,35 @@ function safeCompare(a: string, b: string) {
   return crypto.timingSafeEqual(left, right);
 }
 
-function verifyMetaSignature(rawBody: Buffer | undefined, signatureHeader: string | undefined) {
+function toBuffer(rawBody: Buffer | string | undefined) {
+  if (typeof rawBody === "string") {
+    return Buffer.from(rawBody);
+  }
+
+  return rawBody;
+}
+
+function verifyMetaSignature(rawBody: Buffer | string | undefined, signatureHeader: string | undefined) {
   if (!env.WHATSAPP_APP_SECRET) {
     return true;
   }
 
-  if (!rawBody || !signatureHeader) {
+  const payload = toBuffer(rawBody);
+
+  if (!payload || !signatureHeader) {
     return false;
   }
 
-  const expected = `sha256=${crypto.createHmac("sha256", env.WHATSAPP_APP_SECRET).update(rawBody).digest("hex")}`;
+  const expected = `sha256=${crypto.createHmac("sha256", env.WHATSAPP_APP_SECRET).update(payload).digest("hex")}`;
   return safeCompare(expected, signatureHeader);
+}
+
+function extractHttpStatus(error: unknown) {
+  if (error && typeof error === "object" && "httpStatus" in error && typeof error.httpStatus === "number") {
+    return error.httpStatus;
+  }
+
+  return undefined;
 }
 
 function extractMetaTextMessages(payload: unknown) {
@@ -83,7 +101,10 @@ function extractMetaTextMessages(payload: unknown) {
 }
 
 async function buildApp() {
-  const app = Fastify({ logger: true });
+  const app = fastify({
+    logger: true,
+    genReqId: () => crypto.randomUUID()
+  });
   const provider = createWhatsappProvider();
   let polling = false;
 
@@ -115,14 +136,17 @@ async function buildApp() {
               kind: notification.kind,
               attempt: notification.attempts + 1,
               provider: provider.kind,
-              providerMessageId: result.providerMessageId
+              providerMessageId: result.providerMessageId,
+              httpStatus: result.httpStatus
             },
             "Notification delivered"
           );
         } catch (error) {
           const message = error instanceof Error ? error.message : "Notification delivery failed";
+          const httpStatus = extractHttpStatus(error);
           await markNotificationFailed(notification.id, {
-            errorMessage: message
+            errorMessage: message,
+            httpStatus
           });
           app.log.error(
             {
@@ -131,6 +155,7 @@ async function buildApp() {
               kind: notification.kind,
               attempt: notification.attempts + 1,
               provider: provider.kind,
+              httpStatus,
               error: message
             },
             "Failed to deliver notification"
@@ -146,14 +171,35 @@ async function buildApp() {
 
   app.get("/health", async () => ({
     ok: true,
-    provider: provider.kind
+    provider: provider.kind,
+    timestamp: new Date().toISOString()
   }));
+
+  app.setErrorHandler((error: Error, request: FastifyRequest, reply: FastifyReply) => {
+    const errorId = crypto.randomUUID();
+    app.log.error(
+      {
+        errorId,
+        requestId: request.id,
+        method: request.method,
+        url: request.url,
+        error
+      },
+      "Unhandled bot error"
+    );
+
+    return reply.status(500).send({
+      message: "Internal server error",
+      errorId,
+      requestId: request.id
+    });
+  });
 
   app.get("/outbound/log", async () => ({
     messages: getConsoleOutboundLog()
   }));
 
-  app.post("/messages/inbound", async (request) => {
+  app.post("/messages/inbound", async (request: FastifyRequest) => {
     const body = z
       .object({
         phone: z.string().min(8),
@@ -166,7 +212,7 @@ async function buildApp() {
     return result;
   });
 
-  app.get("/conversations/:phone", async (request) => {
+  app.get("/conversations/:phone", async (request: FastifyRequest) => {
     const params = z.object({ phone: z.string().min(8) }).parse(request.params);
 
     return {
@@ -174,7 +220,7 @@ async function buildApp() {
     };
   });
 
-  app.get("/webhooks/meta/whatsapp", async (request, reply) => {
+  app.get("/webhooks/meta/whatsapp", async (request: FastifyRequest, reply: FastifyReply) => {
     const query = z
       .object({
         "hub.mode": z.string().optional(),
@@ -190,11 +236,20 @@ async function buildApp() {
     return reply.status(403).send("Forbidden");
   });
 
-  app.post("/webhooks/meta/whatsapp", { config: { rawBody: true } }, async (request, reply) => {
+  app.post(
+    "/webhooks/meta/whatsapp",
+    { config: { rawBody: true } },
+    async (request: FastifyRequest, reply: FastifyReply) => {
     const signatureHeader = request.headers["x-hub-signature-256"];
 
     if (!verifyMetaSignature(request.rawBody, typeof signatureHeader === "string" ? signatureHeader : undefined)) {
-      app.log.warn({ hasRawBody: Boolean(request.rawBody) }, "Rejected Meta webhook due to invalid signature");
+      app.log.warn(
+        {
+          hasRawBody: Boolean(request.rawBody),
+          hasSignatureHeader: typeof signatureHeader === "string"
+        },
+        "Rejected Meta webhook due to invalid signature"
+      );
       return reply.status(401).send({ message: "Invalid signature" });
     }
 
@@ -214,8 +269,9 @@ async function buildApp() {
       );
     }
 
-    return reply.status(200).send({ received: true });
-  });
+      return reply.status(200).send({ received: true });
+    }
+  );
 
   app.post("/internal/notifications/process", async () => {
     await flushOperationalQueue();

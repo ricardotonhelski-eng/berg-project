@@ -12,6 +12,7 @@ apps/api/src/generated/
 .env
 .env.*
 !.env.example
+!apps/api/.env.postgres.example
 *.log
 .DS_Store
 Thumbs.db

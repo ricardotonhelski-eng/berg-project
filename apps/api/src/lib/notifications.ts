@@ -33,6 +33,8 @@ export async function enqueueNotification(
       bookingRequestId: input.bookingRequestId,
       appointmentId: input.appointmentId,
       kind: input.kind,
+      attempts: 0,
+      nextAttemptAt: new Date(),
       body: input.body
     }
   });

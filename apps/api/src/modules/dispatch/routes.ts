@@ -26,11 +26,31 @@ export const dispatchRoutes: FastifyPluginAsync = async (app) => {
 
   app.post("/me/offers/:id/accept", { preHandler: app.authenticate }, async (request) => {
     const params = z.object({ id: z.string().cuid() }).parse(request.params);
-    return acceptOffer(params.id, request.userContext!.professionalId);
+    const appointment = await acceptOffer(params.id, request.userContext!.professionalId);
+    request.log.info(
+      {
+        offerId: params.id,
+        professionalId: request.userContext!.professionalId,
+        appointmentId: appointment.id
+      },
+      "Offer accepted"
+    );
+
+    return appointment;
   });
 
   app.post("/me/offers/:id/reject", { preHandler: app.authenticate }, async (request) => {
     const params = z.object({ id: z.string().cuid() }).parse(request.params);
-    return rejectOffer(params.id, request.userContext!.professionalId);
+    const offer = await rejectOffer(params.id, request.userContext!.professionalId);
+    request.log.info(
+      {
+        offerId: params.id,
+        professionalId: request.userContext!.professionalId,
+        bookingRequestId: offer.bookingRequestId
+      },
+      "Offer rejected"
+    );
+
+    return offer;
   });
 };

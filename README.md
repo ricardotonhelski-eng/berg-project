@@ -1,73 +1,96 @@
 # Berg Manicure MVP
 
-Novo produto focado exclusivamente em manicure.
+MVP operacional focado exclusivamente em manicure.
 
-O cliente nao usa app. Toda a jornada do cliente acontece por chatbot de IA no WhatsApp. A profissional usa um app proprio para agenda, novos chamados, confirmacao, chat e historico. O sistema precisa oferecer o pedido para profissionais compativeis e disponiveis, garantir que o primeiro aceite vence e evitar qualquer conflito de horario.
+O cliente conversa com um bot guiado no WhatsApp. A profissional usa um app proprio para receber novos chamados, aceitar ou recusar, acompanhar a agenda, conversar com a cliente e concluir o atendimento. O backend centraliza agenda, ofertas, aceite atomico, reserva de horario, chat, notificacoes e historico.
 
-## Visao do produto
+## Servicos
 
-O produto e um sistema operacional simples para manicure com quatro pecas:
+- `apps/api`: nucleo do sistema, contratos HTTP e regras de negocio
+- `apps/whatsapp-bot`: webhook e fluxo guiado do WhatsApp
+- `apps/professional-app`: app da profissional
+- `apps/admin`: reservado para uma camada operacional minima futura
 
-1. `apps/api`
-   Nucleo de negocio, agenda, regras de oferta, reservas, chat, historico e avaliacao.
-2. `apps/whatsapp-bot`
-   Entrada e saida da jornada do cliente via WhatsApp com IA.
-3. `apps/professional-app`
-   App mobile-first da profissional para agenda, chamados, aceite e atendimento.
-4. `apps/admin`
-   Painel minimo para operacao, catalogo, profissionais e suporte.
+## Escopo atual
 
-## Escopo do MVP
+- vertical unica: manicure
+- preco fixo por servico
+- atendimento em local fixo da profissional
+- cliente escolhe uma profissional da lista apresentada pelo bot
+- primeira profissional disponivel que aceitar fica com o atendimento
+- aceite e reserva do horario acontecem de forma atomica
+- chat entre cliente e profissional apos a criacao do atendimento
+- cancelamento e remarcacao simples
+- fila de notificacoes com retry e backoff
 
-- Vertical unica: manicure
-- Servicos com preco fixo
-- Atendimento em local fixo da profissional
-- Agenda configurada pela profissional
-- Cliente conversa com IA no WhatsApp
-- Cliente pode escolher uma profissional entre opcoes apresentadas
-- Pedido pode ser oferecido para varias profissionais quando fizer sentido
-- Primeira profissional que aceitar fica com o atendimento
-- Chat entre cliente e profissional apos criacao do pedido
-- Conclusao e avaliacao simples
+## Stack atual
 
-## Fora do escopo agora
+- API: Fastify + Prisma + SQLite
+- Bot: Fastify + adaptador WhatsApp (`console` e `meta`)
+- App da profissional: React + Vite
 
-- Outras categorias de beleza
-- Pagamentos complexos
-- Fidelidade
-- Feed, social ou comunidade
-- Marketplace horizontal
-- Logistica de atendimento em domicilio
+## Fluxo critico implementado
 
-## Documentos desta fase
+1. o bot coleta nome, servico e horario desejado
+2. a API encontra profissionais elegiveis e disponiveis
+3. a cliente escolhe uma profissional ou pede a primeira disponivel
+4. a API cria o `booking request` e gera `dispatch offers`
+5. a primeira profissional que aceita vence
+6. a API cria o `appointment` e bloqueia conflito de horario
+7. o sistema notifica a cliente
+8. atendimento segue com chat, conclusao e avaliacao
 
-- [Especificacao do produto](./docs/product-spec.md)
-- [Fluxos principais](./docs/flows.md)
-- [Entidades e regras](./docs/domain-and-rules.md)
-- [Arquitetura tecnica inicial](./docs/architecture.md)
+## Operacao local
 
-## Estrutura inicial
+Instalacao:
 
-```text
-apps/
-  api/
-  whatsapp-bot/
-  professional-app/
-  admin/
-packages/
-  domain/
-  config/
-docs/
+```bash
+npm install
 ```
 
-## Proximas fases
+Banco SQLite local:
 
-1. Fase 2: scaffold tecnico real do monorepo
-2. Fase 3: modelagem inicial do backend e API da agenda/ofertas
-3. Fase 4: bot de WhatsApp com fluxo curto de reserva
-4. Fase 5: app da profissional com agenda, chamados e aceite
-5. Fase 6: chat, conclusao e avaliacao
+```bash
+npm run db:generate
+npm run db:push
+npm run db:seed
+```
 
-## Observacao importante
+Subir os servicos:
 
-Esta fase cria apenas definicao e estrutura inicial. Ainda nao existe implementacao funcional dos servicos.
+```bash
+npm run api:dev
+npm run bot:dev
+npm run professional-app:dev
+```
+
+## Configuracao
+
+Use o arquivo raiz [`.env.example`](./.env.example) como referencia.
+
+Variaveis mais importantes:
+
+- `DATABASE_URL`
+- `JWT_SECRET`
+- `BOT_SHARED_SECRET`
+- `OFFER_EXPIRATION_MINUTES`
+- `NOTIFICATION_MAX_ATTEMPTS`
+- `NOTIFICATION_BASE_BACKOFF_MS`
+- `WHATSAPP_PROVIDER`
+- `WHATSAPP_VERIFY_TOKEN`
+- `WHATSAPP_APP_SECRET`
+- `WHATSAPP_ACCESS_TOKEN`
+- `WHATSAPP_PHONE_NUMBER_ID`
+
+## Pilot readiness
+
+- guia operacional: [docs/pilot-readiness.md](./docs/pilot-readiness.md)
+- preparacao para PostgreSQL: [docs/postgresql-migration.md](./docs/postgresql-migration.md)
+- compose para Postgres local: [docker-compose.postgres.yml](./docker-compose.postgres.yml)
+
+## Documentacao base
+
+- [docs/product-spec.md](./docs/product-spec.md)
+- [docs/flows.md](./docs/flows.md)
+- [docs/domain-and-rules.md](./docs/domain-and-rules.md)
+- [docs/architecture.md](./docs/architecture.md)

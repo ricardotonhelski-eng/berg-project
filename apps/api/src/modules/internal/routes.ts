@@ -1,8 +1,8 @@
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
 
+import { env } from "../../config/env";
 import { assertInternalBotRequest } from "../../lib/internal-auth";
-import { prisma } from "../../lib/prisma";
 import { sqlite } from "../../lib/sqlite";
 import { processExpiredOffers } from "../../shared/booking";
 
@@ -57,6 +57,12 @@ function parseStoredSession(session: {
     requestMode: session.requestMode ?? undefined,
     bookingRequestId: session.bookingRequestId ?? undefined
   };
+}
+
+function getNotificationBackoffMs(attemptNumber: number) {
+  const exponent = Math.max(0, attemptNumber - 1);
+  const backoff = env.NOTIFICATION_BASE_BACKOFF_MS * 2 ** exponent;
+  return Math.min(backoff, 15 * 60 * 1000);
 }
 
 export const internalRoutes: FastifyPluginAsync = async (app) => {
@@ -168,25 +174,96 @@ export const internalRoutes: FastifyPluginAsync = async (app) => {
 
     return sqlite
       .prepare(
-        `SELECT id, whatsappNumber, bookingRequestId, appointmentId, kind, status, body
+        `SELECT id, whatsappNumber, bookingRequestId, appointmentId, kind, status, body, attempts, nextAttemptAt
          FROM Notification
          WHERE status = 'PENDING'
-         ORDER BY datetime(createdAt) ASC
+           AND datetime(nextAttemptAt) <= datetime('now')
+         ORDER BY datetime(nextAttemptAt) ASC, datetime(createdAt) ASC
          LIMIT ?`
       )
       .all(query.limit);
   });
 
+  app.get("/notifications/summary", async () => {
+    const counts = sqlite
+      .prepare(
+        `SELECT status, COUNT(*) as count
+         FROM Notification
+         GROUP BY status`
+      )
+      .all() as Array<{
+      status: "PENDING" | "SENT" | "FAILED";
+      count: number;
+    }>;
+
+    const summary = {
+      pending: 0,
+      sent: 0,
+      failed: 0
+    };
+
+    for (const row of counts) {
+      if (row.status === "PENDING") {
+        summary.pending = row.count;
+      }
+
+      if (row.status === "SENT") {
+        summary.sent = row.count;
+      }
+
+      if (row.status === "FAILED") {
+        summary.failed = row.count;
+      }
+    }
+
+    const duePendingRow = sqlite
+      .prepare(
+        `SELECT COUNT(*) as count
+         FROM Notification
+         WHERE status = 'PENDING'
+           AND datetime(nextAttemptAt) <= datetime('now')`
+      )
+      .get() as { count: number };
+
+    const failedLast24HoursRow = sqlite
+      .prepare(
+        `SELECT COUNT(*) as count
+         FROM Notification
+         WHERE status = 'FAILED'
+           AND datetime(updatedAt) >= datetime('now', '-1 day')`
+      )
+      .get() as { count: number };
+
+    return {
+      ...summary,
+      duePending: duePendingRow.count,
+      failedLast24Hours: failedLast24HoursRow.count
+    };
+  });
+
   app.post("/notifications/:id/sent", async (request) => {
     const params = z.object({ id: z.string().cuid() }).parse(request.params);
+    const body = z
+      .object({
+        providerMessageId: z.string().min(1).max(255).optional(),
+        httpStatus: z.number().int().min(100).max(599).optional()
+      })
+      .parse(request.body ?? {});
 
     sqlite
       .prepare(
         `UPDATE Notification
-         SET status = 'SENT', sentAt = CURRENT_TIMESTAMP, errorMessage = NULL, updatedAt = CURRENT_TIMESTAMP
+         SET status = 'SENT',
+             sentAt = CURRENT_TIMESTAMP,
+             lastAttemptAt = CURRENT_TIMESTAMP,
+             lastHttpStatus = ?,
+             providerMessageId = ?,
+             attempts = attempts + 1,
+             errorMessage = NULL,
+             updatedAt = CURRENT_TIMESTAMP
          WHERE id = ?`
       )
-      .run(params.id);
+      .run(body.httpStatus ?? null, body.providerMessageId ?? null, params.id);
 
     return {
       ok: true
@@ -195,18 +272,57 @@ export const internalRoutes: FastifyPluginAsync = async (app) => {
 
   app.post("/notifications/:id/failed", async (request) => {
     const params = z.object({ id: z.string().cuid() }).parse(request.params);
-    const body = z.object({ errorMessage: z.string().min(1).max(1000) }).parse(request.body);
+    const body = z
+      .object({
+        errorMessage: z.string().min(1).max(1000),
+        httpStatus: z.number().int().min(100).max(599).optional()
+      })
+      .parse(request.body);
+
+    const existing = sqlite
+      .prepare(
+        `SELECT attempts
+         FROM Notification
+         WHERE id = ?`
+      )
+      .get(params.id) as { attempts: number } | undefined;
+
+    if (!existing) {
+      return {
+        ok: false
+      };
+    }
+
+    const nextAttemptNumber = existing.attempts + 1;
+    const shouldFailPermanently = nextAttemptNumber >= env.NOTIFICATION_MAX_ATTEMPTS;
+    const nextAttemptAt = new Date(Date.now() + getNotificationBackoffMs(nextAttemptNumber)).toISOString();
 
     sqlite
       .prepare(
         `UPDATE Notification
-         SET status = 'FAILED', errorMessage = ?, updatedAt = CURRENT_TIMESTAMP
+         SET status = ?,
+             errorMessage = ?,
+             lastAttemptAt = CURRENT_TIMESTAMP,
+             lastHttpStatus = ?,
+             attempts = ?,
+             nextAttemptAt = ?,
+             updatedAt = CURRENT_TIMESTAMP
          WHERE id = ?`
       )
-      .run(body.errorMessage, params.id);
+      .run(
+        shouldFailPermanently ? "FAILED" : "PENDING",
+        body.errorMessage,
+        body.httpStatus ?? null,
+        nextAttemptNumber,
+        nextAttemptAt,
+        params.id
+      );
 
     return {
-      ok: true
+      ok: true,
+      status: shouldFailPermanently ? "FAILED" : "PENDING",
+      attempts: nextAttemptNumber,
+      nextAttemptAt: shouldFailPermanently ? null : nextAttemptAt
     };
   });
 };

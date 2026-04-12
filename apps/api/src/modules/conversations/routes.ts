@@ -54,6 +54,15 @@ export const conversationRoutes: FastifyPluginAsync = async (app) => {
       }
     });
 
+    request.log.info(
+      {
+        appointmentId: params.id,
+        professionalId: request.userContext!.professionalId,
+        channel: "PRO_APP"
+      },
+      "Professional message created"
+    );
+
     return reply.status(201).send(message);
   });
 
@@ -90,6 +99,15 @@ export const conversationRoutes: FastifyPluginAsync = async (app) => {
         body: body.body
       }
     });
+
+    request.log.info(
+      {
+        appointmentId: params.id,
+        whatsappNumber: body.whatsappNumber,
+        channel: "WHATSAPP"
+      },
+      "Customer message created"
+    );
 
     return reply.status(201).send(message);
   });

@@ -1,3 +1,5 @@
+import crypto from "node:crypto";
+
 import cors from "@fastify/cors";
 import jwt from "@fastify/jwt";
 import Fastify from "fastify";
@@ -17,13 +19,28 @@ import { internalRoutes } from "./modules/internal/routes";
 import { serviceCatalogRoutes } from "./modules/service-catalog/routes";
 
 export async function buildApp() {
-  const app = Fastify({ logger: true });
+  const app = Fastify({
+    logger: true,
+    genReqId: () => crypto.randomUUID()
+  });
 
   await app.register(cors, { origin: true });
   await app.register(jwt, { secret: env.JWT_SECRET });
   await app.register(authPlugin);
 
-  app.get("/health", async () => ({ ok: true }));
+  app.get("/health", async () => ({
+    ok: true,
+    service: "berg-api",
+    timestamp: new Date().toISOString()
+  }));
+
+  app.setNotFoundHandler((request, reply) =>
+    reply.status(404).send({
+      message: "Route not found",
+      method: request.method,
+      path: request.url
+    })
+  );
 
   await app.register(authRoutes, { prefix: "/auth" });
   await app.register(serviceCatalogRoutes);
@@ -34,25 +51,39 @@ export async function buildApp() {
   await app.register(conversationRoutes);
   await app.register(internalRoutes, { prefix: "/internal" });
 
-  app.setErrorHandler((error, _request, reply) => {
+  app.setErrorHandler((error, request, reply) => {
     if (error instanceof AppError) {
       return reply.status(error.statusCode).send({
         message: error.message,
-        details: error.details
+        details: error.details,
+        requestId: request.id
       });
     }
 
     if (error instanceof ZodError) {
       return reply.status(400).send({
         message: "Validation failed",
-        details: error.flatten()
+        details: error.flatten(),
+        requestId: request.id
       });
     }
 
-    app.log.error(error);
+    const errorId = crypto.randomUUID();
+    app.log.error(
+      {
+        errorId,
+        requestId: request.id,
+        method: request.method,
+        url: request.url,
+        error
+      },
+      "Unhandled API error"
+    );
 
     return reply.status(500).send({
-      message: "Internal server error"
+      message: "Internal server error",
+      errorId,
+      requestId: request.id
     });
   });
 

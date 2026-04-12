@@ -17,6 +17,15 @@ export const bookingRequestRoutes: FastifyPluginAsync = async (app) => {
   app.post("/public/booking-requests", async (request, reply) => {
     const body = createBookingRequestSchema.parse(request.body);
     const bookingRequest = await createBookingRequest(body);
+    request.log.info(
+      {
+        bookingRequestId: bookingRequest.id,
+        whatsappNumber: body.whatsappNumber,
+        requestMode: body.requestMode,
+        preferredProfessionalId: body.preferredProfessionalId ?? null
+      },
+      "Booking request created"
+    );
 
     return reply.status(201).send(bookingRequest);
   });
@@ -51,6 +60,15 @@ export const bookingRequestRoutes: FastifyPluginAsync = async (app) => {
     const params = z.object({ id: z.string().cuid() }).parse(request.params);
     const body = z.object({ whatsappNumber: z.string().min(8) }).parse(request.body);
 
-    return cancelBookingRequest(params.id, body.whatsappNumber);
+    const bookingRequest = await cancelBookingRequest(params.id, body.whatsappNumber);
+    request.log.info(
+      {
+        bookingRequestId: bookingRequest.id,
+        whatsappNumber: body.whatsappNumber
+      },
+      "Booking request cancelled"
+    );
+
+    return bookingRequest;
   });
 };

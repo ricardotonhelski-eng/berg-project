@@ -85,7 +85,16 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
 
   app.post("/me/appointments/:id/complete", { preHandler: app.authenticate }, async (request) => {
     const params = z.object({ id: z.string().cuid() }).parse(request.params);
-    return completeAppointment(params.id, request.userContext!.professionalId);
+    const appointment = await completeAppointment(params.id, request.userContext!.professionalId);
+    request.log.info(
+      {
+        appointmentId: params.id,
+        professionalId: request.userContext!.professionalId
+      },
+      "Appointment completed"
+    );
+
+    return appointment;
   });
 
   app.post("/public/appointments/:id/cancel", async (request) => {
@@ -97,11 +106,20 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
       })
       .parse(request.body);
 
-    return cancelAppointment({
+    const appointment = await cancelAppointment({
       appointmentId: params.id,
       whatsappNumber: body.whatsappNumber,
       note: body.note
     });
+    request.log.info(
+      {
+        appointmentId: params.id,
+        whatsappNumber: body.whatsappNumber
+      },
+      "Appointment cancelled"
+    );
+
+    return appointment;
   });
 
   app.post("/public/appointments/:id/reschedule", async (request) => {
@@ -113,11 +131,21 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
       })
       .parse(request.body);
 
-    return rescheduleAppointment({
+    const result = await rescheduleAppointment({
       appointmentId: params.id,
       whatsappNumber: body.whatsappNumber,
       newStartAt: body.newStartAt
     });
+    request.log.info(
+      {
+        appointmentId: params.id,
+        whatsappNumber: body.whatsappNumber,
+        nextBookingRequestId: result.nextBookingRequest.id
+      },
+      "Appointment rescheduled"
+    );
+
+    return result;
   });
 
   app.post("/public/appointments/:id/review", async (request, reply) => {
