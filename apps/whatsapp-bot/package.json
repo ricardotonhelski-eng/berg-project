@@ -1,0 +1,6 @@
+{
+  "name": "@berg/whatsapp-bot",
+  "private": true,
+  "version": "0.1.0",
+  "description": "WhatsApp bot service for client conversations."
+}

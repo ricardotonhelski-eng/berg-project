@@ -1,0 +1,6 @@
+{
+  "name": "@berg/professional-app",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Professional-facing app for agenda and incoming manicure requests."
+}

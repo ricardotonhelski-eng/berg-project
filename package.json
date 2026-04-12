@@ -1,0 +1,10 @@
+{
+  "name": "berg-project",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Monorepo base for the new manicure-focused product.",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ]
+}

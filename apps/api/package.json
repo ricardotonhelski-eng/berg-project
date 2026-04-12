@@ -1,0 +1,6 @@
+{
+  "name": "@berg/api",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Core backend service for the manicure MVP."
+}
